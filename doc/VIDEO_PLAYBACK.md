@@ -105,7 +105,7 @@ HEVC MP4 → zenith_video_file → owning Annex-B AU ─────────
 BUAA 子模块已切到 starwey604 的 fork，原 BGR 解码器的 FFmpeg 9 兼容性已修复，
 并通过 FFmpeg 9.0.2 / 4.4.2 编解码回归。原 BUAA 工具可单独构建；Zenith 仍走
 上述 VAAPI 路径。固定提交、构建和验证见 [第三方依赖说明](../3rdparty/README.md)。
-MQTT、业务模型和 BUAA 客户端 API 的业务接入尚未实现。
+录像回放不使用 MQTT。[桌面自由驾驶](../README.md#用可交互的-3d-场景调图传)通过 MQTT 向本机模拟器发送键鼠输入；HUD 数值仍来自本地练习数据。
 
 ## RK3566 与测试
 

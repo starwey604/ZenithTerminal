@@ -106,7 +106,8 @@ void InfantryHud::mouse(bool down, core::InfantryPractice& round, core::Infantry
 }
 
 void InfantryHud::draw(void* pixels, int width, int height, int pitch, const core::InfantrySnapshot& s,
-                       bool video_frozen) const {
+                       bool video_frozen, PilotView pilot) const {
+    const bool sim = pilot != PilotView::practice;
     detail::Canvas canvas{pixels, width, height, pitch};
     Painter p{canvas};
     const auto hovered = hit(s.stage);
@@ -123,7 +124,7 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
     p.panel_box(top);
     p.text(40, 32, "ZENITH / RMUL 27", 1.5f, muted);
     p.text(40, 57, "03 INFANTRY", 2, ink);
-    p.text(1004, 32, "PRACTICE / 10X", 1.5f, muted);
+    p.text(1004, 32, sim ? "SIM / LOCAL" : "PRACTICE / 10X", 1.5f, muted);
     p.text(1004, 59, video_frozen ? "VIDEO FROZEN" : "VIDEO LIVE", 1.75f, video_frozen ? amber : mint);
 
     constexpr Box red_score{294,20,226,78}, blue_score{760,20,226,78};
@@ -133,8 +134,10 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
     p.centered(blue_score, 32, "BLUE / CONTROL", 1.5f, blue);
     p.centered(red_score, 55, std::to_string(s.red_control), 3.5f);
     p.centered(blue_score, 55, std::to_string(s.blue_control), 3.5f);
-    p.centered(center, 29, stage_name(s.stage), 1.5f, mint);
-    p.centered(center, 50, s.stage == Stage::preparation ? "--:--" : clock_text(s.seconds_left), 3.75f);
+    p.centered(center, 29, sim ? "FREE DRIVE" : stage_name(s.stage), 1.5f, mint);
+    if (sim) p.centered(center, 58, pilot == PilotView::driving ? "WASD + MOUSE" :
+                         pilot == PilotView::panel ? "HUD / POINTER" : "CLICK TO DRIVE", 1.75f);
+    else p.centered(center, 50, s.stage == Stage::preparation ? "--:--" : clock_text(s.seconds_left), 3.75f);
 
     // The video's center stays clear while driving.
     if (s.stage == Stage::live) {
@@ -163,7 +166,7 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
     if (s.stage == Stage::live) {
         p.text(810, 656, "HOLD TAB", 1.75f, stats_visible(s.stage) ? mint : ink);
         p.text(810, 676, "TEAM HEALTH", 1.25f, muted);
-        button(supply, Target::supply, s.supply_available ? "SUPPLY READY" : "SUPPLY", supply_visible(s.stage));
+        button(supply, Target::supply, sim ? "B / SUPPLY" : s.supply_available ? "SUPPLY READY" : "SUPPLY", supply_visible(s.stage));
     } else {
         p.text(810, 656, s.chassis == core::Chassis::health ? "HEALTH PRIORITY" : "POWER PRIORITY", 1.5f, muted);
         p.text(810, 675, s.launcher == core::Launcher::cooling ? "COOLING PRIORITY" : "BURST PRIORITY", 1.5f, muted);

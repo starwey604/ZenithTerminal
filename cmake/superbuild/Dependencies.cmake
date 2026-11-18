@@ -119,3 +119,18 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND
         --test-dir "${CMAKE_BINARY_DIR}/app" --output-on-failure -R "^video-" --no-tests=error)
     set_tests_properties(video-tests PROPERTIES LABELS unit TIMEOUT 30)
 endif()
+
+# Host-only development tool; the default build and the Radxa SDK do not need GL or x265.
+if(ZT_PLATFORM STREQUAL "native" AND NOT CMAKE_TOOLCHAIN_FILE)
+    ExternalProject_Add(zenith_simulator
+        SOURCE_DIR "${CMAKE_SOURCE_DIR}/tools/simulator"
+        BINARY_DIR "${CMAKE_BINARY_DIR}/simulator"
+        EXCLUDE_FROM_ALL TRUE
+        DOWNLOAD_COMMAND "" UPDATE_COMMAND "" INSTALL_COMMAND ""
+        CMAKE_ARGS ${_target}
+            -DProtobuf_PROTOC_EXECUTABLE:FILEPATH=${ZT_HOST_PREFIX}/bin/protoc
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY:PATH=${CMAKE_BINARY_DIR}/bin
+        DEPENDS target-protobuf
+        BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target zenith_simulator --parallel ${ZT_BUILD_JOBS}
+        BUILD_ALWAYS TRUE)
+endif()

@@ -1,7 +1,7 @@
 # Pinned application dependencies
 
 Initialize the source checkouts with `git submodule update --init --recursive`.
-The superbuild uses these sources for both native and AArch64 libraries, and builds
+The superbuild shares the terminal dependencies between native and AArch64, and builds
 a separate native protoc from the same protobuf revision. No source download occurs
 during CMake configure/build.
 
@@ -12,11 +12,13 @@ during CMake configure/build.
 | paho-mqtt-cpp | v1.5.3 | 17ff3dc0270738adc710667be44847eebc038ae0 |
 | SDL | release-3.2.30 | f5e5f6588921eed3d7d048ce43d9eb1ff0da0ffc |
 | BUAABackend | starwey604 fork / zenith/ffmpeg-compat | 6f67fcd9db7a5ec08b5b787597faf358ba031b7c |
+| raylib (desktop simulator only) | 6.2 | 02566453880e06bec97f5b8160fa6fe1e98397ca |
 
 The video transport target compiles BUAABackend's pinned `udp_header.cpp` directly.
 Zenith's AU reassembly adapter is independent of its BGR/FFmpeg receiver; the
 public BGR APIs remain unchanged. The fork fixes FFmpeg key-frame metadata access
-without adding its software decoder to Zenith. MQTT/client API integration is pending.
+without adding its software decoder to Zenith. Desktop free drive generates KeyboardMouseControl
+from the pinned uplink proto and publishes it with Paho; the terminal does not link BUAA's broker or client API.
 The original platform smoke does not require the video transport target.
 Source license files remain in each submodule; the adapter retains a BUAA MIT notice.
 

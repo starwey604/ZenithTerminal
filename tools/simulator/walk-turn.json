@@ -1,0 +1,8 @@
+{
+  "steps": [
+    { "topic": "KeyboardMouseControl", "data": { "keyboard_value": 0 } },
+    { "topic": "KeyboardMouseControl", "data": { "keyboard_value": 1 } },
+    { "topic": "KeyboardMouseControl", "data": { "keyboard_value": 0, "mouse_x": 75 } },
+    { "topic": "KeyboardMouseControl", "data": { "keyboard_value": 0, "mouse_x": -75 } }
+  ]
+}

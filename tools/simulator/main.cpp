@@ -1,0 +1,172 @@
+#include "scene.hpp"
+#include <rm2027/api/messages.h>
+#include <rm2027/api/server.h>
+#include <rm2027/video/video_sender.h>
+
+#include <charconv>
+#include <csignal>
+#include <iostream>
+#include <mutex>
+#include <stdexcept>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace {
+volatile std::sig_atomic_t stopping = 0;
+void stop(int) { stopping = 1; }
+struct Input {
+    std::uint32_t keys{};
+    double dx{}, dy{};
+};
+class Controls {
+    std::mutex mutex;
+    Input pending;
+
+  public:
+    void receive(const rm2027::KeyboardMouseControl& message) {
+        std::lock_guard lock(mutex);
+        pending.keys = message.keyboard_value;
+        pending.dx += message.mouse_x;
+        pending.dy += message.mouse_y;
+    }
+    Input sample() {
+        std::lock_guard lock(mutex);
+        return {pending.keys, std::exchange(pending.dx, 0.), std::exchange(pending.dy, 0.)};
+    }
+    void release() {
+        std::lock_guard lock(mutex);
+        pending = {};
+    }
+};
+int number(std::string_view s, int min, int max) {
+    int n = 0;
+    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), n);
+    if (ec != std::errc{} || ptr != s.data() + s.size() || n < min || n > max)
+        throw std::runtime_error("invalid number: " + std::string(s));
+    return n;
+}
+// Render textures have bottom-up RGBA rows; VideoSender takes top-down BGR24.
+void read_bgr(Texture2D texture, std::vector<std::uint8_t>& out) {
+    Image im = LoadImageFromTexture(texture);
+    if (!im.data)
+        throw std::runtime_error("camera texture readback failed");
+    auto* pixels = static_cast<const Color*>(im.data);
+    for (int y = 0; y < im.height; ++y) {
+        const Color* src = pixels + (im.height - 1 - y) * im.width;
+        auto* dst = out.data() + y * im.width * 3;
+        for (int x = 0; x < im.width; ++x) {
+            dst[3 * x] = src[x].b;
+            dst[3 * x + 1] = src[x].g;
+            dst[3 * x + 2] = src[x].r;
+        }
+    }
+    UnloadImage(im);
+}
+int run(int argc, char** argv) {
+    constexpr int width = 1920, height = 1080, view_w = 960, view_h = 540;
+    int fps = 60, frames = 0, control_port = 3333, video_port = 3334;
+    for (int i = 1; i < argc; ++i) {
+        std::string_view arg = argv[i];
+        if (arg == "--help") {
+            std::cout << "zenith_simulator [--fps 1..60] [--frames N] "
+                         "[--control-port N] [--video-port N]\n"
+                         "Loopback MQTT input / BUAA HEVC video output. Esc closes "
+                         "the monitor.\n";
+            return 0;
+        }
+        if (i + 1 == argc)
+            throw std::runtime_error("missing value for " + std::string(arg));
+        std::string_view v = argv[++i];
+        if (arg == "--fps")
+            fps = number(v, 1, 60);
+        else if (arg == "--frames")
+            frames = number(v, 0, 2147483647);
+        else if (arg == "--control-port")
+            control_port = number(v, 1, 65535);
+        else if (arg == "--video-port")
+            video_port = number(v, 1, 65535);
+        else
+            throw std::runtime_error("unknown argument: " + std::string(arg));
+    }
+
+    Controls controls;
+    rm2027::Server server(
+        {.host = "127.0.0.1", .port = static_cast<uint16_t>(control_port), .logMessages = false});
+    server.on<rm2027::KeyboardMouseControl>([&](auto message) { controls.receive(*message); });
+    server.onClientDisconnected([&](const auto&) { controls.release(); });
+    std::string error;
+    if (!server.start(&error))
+        throw std::runtime_error(error);
+
+    rm2027::VideoSenderOptions options;
+    options.targetPort = video_port;
+    options.encoder.width = width;
+    options.encoder.height = height;
+    options.encoder.fps = fps;
+    options.encoder.gopSize = fps;
+    // Match BUAA's swscale default RGB -> limited YUV (601), including HEVC VUI.
+    options.encoder.extraX265Params = "colormatrix=smpte170m:range=limited";
+    rm2027::VideoSender tx(options);
+    if (!tx.start(&error))
+        throw std::runtime_error(error);
+
+    SetTraceLogLevel(LOG_WARNING);
+    InitWindow(view_w, view_h + 56, "Zenith Simulator | Camera monitor");
+    if (!IsWindowReady())
+        throw std::runtime_error("cannot open desktop window");
+    struct WindowGuard {
+        ~WindowGuard() { CloseWindow(); }
+    } window;
+    auto target = LoadRenderTexture(width, height);
+    if (!IsRenderTextureValid(target))
+        throw std::runtime_error("cannot create camera render texture");
+    struct TargetGuard {
+        RenderTexture2D t;
+        ~TargetGuard() { UnloadRenderTexture(t); }
+    } guard{target};
+    SetTextureFilter(target.texture, TEXTURE_FILTER_BILINEAR);
+    SetTargetFPS(fps);
+    std::signal(SIGINT, stop);
+    std::signal(SIGTERM, stop);
+    CameraRig rig;
+    std::vector<std::uint8_t> bgr(width * height * 3);
+    std::cout << "SIM READY 127.0.0.1 MQTT " << control_port << " / UDP " << video_port << " / " << width
+              << "x" << height << " @ " << fps << " target\n"
+              << std::flush;
+    unsigned sent = 0;
+    while (!stopping && !WindowShouldClose() && (!frames || sent < static_cast<unsigned>(frames))) {
+        auto in = controls.sample();
+        rig.advance(in.keys, in.dx, in.dy, GetFrameTime());
+        BeginTextureMode(target);
+        draw_yard(rig.camera());
+        EndTextureMode();
+        read_bgr(target.texture, bgr);
+        if (!tx.sendFrame(bgr.data(), width, height, width * 3, &error))
+            throw std::runtime_error(error);
+        ++sent;
+
+        BeginDrawing();
+        ClearBackground({26, 41, 45, 255});
+        DrawTexturePro(target.texture, {0, 0, width, -height}, {0, 0, view_w, view_h}, {0, 0}, 0, WHITE);
+        DrawText("CAMERA  /  01", 18, view_h + 17, 20, RAYWHITE);
+        DrawText(server.clientCount() ? "CONTROL CONNECTED" : "WAITING FOR MQTT INPUT", 202, view_h + 20, 15,
+                 {151, 202, 188, 255});
+        DrawText(TextFormat("HEVC 1080p  /  UDP %d  /  %d FPS", video_port, GetFPS()), 633, view_h + 20, 15,
+                 RAYWHITE);
+        EndDrawing();
+    }
+    if (!tx.flush(&error))
+        throw std::runtime_error(error);
+    std::cout << "SIM STOP frames=" << sent << " input_messages=" << server.receivedCount() << '\n';
+    return 0;
+}
+} // namespace
+int main(int argc, char** argv) {
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& e) {
+        std::cerr << "SIM FAIL: " << e.what() << '\n';
+        return 1;
+    }
+}

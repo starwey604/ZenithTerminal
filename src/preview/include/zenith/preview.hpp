@@ -4,7 +4,9 @@ union SDL_Event;
 namespace zenith {
 class Preview {
 public:
-    Preview(int width, int height);
+    Preview(int width, int height, bool simulator = false);
+    bool focused() const;
+    void set_relative(bool enabled);
     ~Preview();
     Preview(const Preview&) = delete;
     Preview& operator=(const Preview&) = delete;

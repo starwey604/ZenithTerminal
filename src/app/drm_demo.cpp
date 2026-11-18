@@ -1,4 +1,7 @@
 #include "drm_demo.hpp"
+#ifdef ZT_ENABLE_SIM_CONTROL
+#include "sim_pilot.hpp"
+#endif
 #ifdef ZT_ENABLE_VIDEO
 #include "video_player.hpp"
 #endif
@@ -136,11 +139,12 @@ int run_drm_demo(int argc, char** argv) {
         zenith::display::DisplayOptions options;
         int frames = 300, warmup = 10, width = 1280, height = 720;
         std::string device, capture, profile, video_file, video_bind="127.0.0.1", va_device="/dev/dri/renderD128";
-        bool video_loop=false, explicit_size=false, hud_demo=false; unsigned video_port=0;
+        bool video_loop=false, explicit_size=false, explicit_frames=false, hud_demo=false, sim_control=false; unsigned video_port=0;
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
             if (arg == "--video-loop") video_loop=true;
             else if (arg == "--hud-demo") hud_demo=true;
+            else if (arg == "--sim-control") sim_control=true;
             else if (arg == "--pipeline") pipeline = true;
             else if (arg == "--test-only") test_only = true;
             else if (arg == "--uncapped") uncapped = true;
@@ -161,7 +165,7 @@ int run_drm_demo(int argc, char** argv) {
                     if (width < 320 || height < 240 || width > 4096 || height > 2160 || width % 2 || height % 2)
                         throw std::runtime_error("size must be even and within 320x240..4096x2160");
                 } else if (arg == "--device") device = value;
-                else if (arg == "--frames") frames = count(value);
+                else if (arg == "--frames") { frames = count(value); explicit_frames=true; }
                 else if (arg == "--capture") capture = value;
                 else if (arg == "--profile") profile = value;
                 else if (arg == "--warmup") warmup = count(value);
@@ -177,8 +181,18 @@ int run_drm_demo(int argc, char** argv) {
                     "Default: VKMS, 1280x720, 300 frames; N=0 runs until Escape/SIGINT. Requires DRM master; --take-over permits replacing inherited active state.\n";
                 std::cout << "Decoded video uses VAAPI with explicit CPU NV12 staging; video defaults to 60 Hz rendering. --video-loop applies to files only.\n";
                 std::cout << "--hud-demo: RMUL 3V3 infantry practice with SDL preview and --video-file + --video-loop or --video-udp. Use --frames 0 for the full round.\n";
+                std::cout << "--sim-control: local free-drive HUD, MQTT 3333, default UDP 3334, unlimited frames. Click to drive, hold Tab for stats, B for supply, Esc releases.\n";
                 return 0;
             } else throw std::runtime_error("unknown/missing demo argument: " + arg);
+        }
+        if (sim_control) {
+#ifndef ZT_ENABLE_SIM_CONTROL
+            throw std::runtime_error("--sim-control requires native VAAPI and SDL preview");
+#endif
+            if (!preview || !video_file.empty()) throw std::runtime_error("--sim-control requires SDL preview and UDP video");
+            hud_demo=true;
+            if (!video_port) video_port=3334;
+            if (!explicit_frames) frames=0;
         }
         if (!options.writeback && (preview || !capture.empty()))
             throw std::runtime_error("--no-writeback requires --no-preview and no --capture");
@@ -240,6 +254,10 @@ int run_drm_demo(int argc, char** argv) {
         zenith::core::InfantryPractice round;
         zenith::ui::InfantryHud hud;
         using Clock = zenith::core::InfantryPractice::Clock;
+        zenith::ui::PilotView pilot_view = sim_control ? zenith::ui::PilotView::pointer : zenith::ui::PilotView::practice;
+#ifdef ZT_ENABLE_SIM_CONTROL
+        if (sim_control) round.start(Clock::time_point{});
+#endif
         auto draw_overlay = [&](const zenith::display::MappedImage& image, unsigned number) {
             if (!hud_demo) {
                 zenith::ui::draw(image.pixels, width, height, image.pitch, number, source_label, button);
@@ -250,7 +268,11 @@ int run_drm_demo(int argc, char** argv) {
 #ifdef ZT_ENABLE_VIDEO
             video_frozen = now - video_snapshot.frame_at >= std::chrono::milliseconds(500);
 #endif
-            hud.draw(image.pixels, width, height, image.pitch, round.snapshot(now), video_frozen);
+            auto hud_time = now;
+#ifdef ZT_ENABLE_SIM_CONTROL
+            if (sim_control) hud_time = zenith::sim_hud_time;
+#endif
+            hud.draw(image.pixels, width, height, image.pitch, round.snapshot(hud_time), video_frozen, pilot_view);
         };
         auto first = display.next_frame(); fill(first.video, 0);
         draw_overlay(first.ui_argb, 0);
@@ -259,7 +281,11 @@ int run_drm_demo(int argc, char** argv) {
         if (test_only) return 0;
 #ifdef ZT_ENABLE_PREVIEW
         std::unique_ptr<zenith::Preview> window;
-        if (preview) window = std::make_unique<zenith::Preview>(width, height);
+        if (preview) window = std::make_unique<zenith::Preview>(width, height, sim_control);
+#ifdef ZT_ENABLE_SIM_CONTROL
+        std::unique_ptr<zenith::SimPilot> pilot;
+        if (sim_control) pilot=std::make_unique<zenith::SimPilot>(*window,hud,round,width,height);
+#endif
 #else
         (void)preview;
 #endif
@@ -284,6 +310,9 @@ int run_drm_demo(int argc, char** argv) {
                 bool close = false;
                 SDL_Event event;
                 while (!close && window->poll_event(event)) {
+#ifdef ZT_ENABLE_SIM_CONTROL
+                    if (pilot) { close = !pilot->handle(event); continue; }
+#endif
                     switch (event.type) {
                     case SDL_EVENT_QUIT:
                     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -321,6 +350,9 @@ int run_drm_demo(int argc, char** argv) {
                     }
                 }
                 if (close) break;
+#ifdef ZT_ENABLE_SIM_CONTROL
+                if (pilot) { pilot->flush(); pilot_view = pilot->view(); }
+#endif
             }
 #endif
             auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b-a).count(); };

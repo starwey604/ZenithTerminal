@@ -65,3 +65,42 @@ cmake --build --preset native
 [文件播放、BUAA UDP 回放、交叉构建和验证记录](doc/VIDEO_PLAYBACK.md)。
 当前桌面路径明确下载 VAAPI surface 到 CPU NV12，并继续使用真实双 plane；
 DMA-BUF 零拷贝和板端 MPP 尚未实现。
+
+## 用可交互的 3D 场景调图传
+
+```bash
+git submodule update --init --recursive
+cmake --preset native
+cmake --build --preset native --target zenith_simulator
+./build/native/bin/zenith_simulator
+```
+
+桌面窗口显示相机视角；同一画面以 1920×1080 HEVC 发往本机 UDP 3334。
+按 Esc 关闭。目标只按需构建，不进入 RK3566 固件；宿主需要 X11（或 XWayland）、
+OpenGL 和带 libx265 的 FFmpeg 开发库（libavcodec、libavformat、libavutil、libswscale）。
+
+相机由本机 MQTT 3333 上的 `KeyboardMouseControl` 驱动：W/S/A/D 平移，鼠标
+增量转动视角，松键或断开连接停止移动。模拟器窗口不接管键鼠，窗口底栏也不进入视频。
+要直接用真实客户端驾驶，先按[预览指南](doc/VKMS_PREVIEW.md)确认 VKMS 可用，
+再用启用了 VAAPI 和 SDL 预览的 native 客户端连接：
+
+```bash
+./build/native/bin/ZenithTerminal --drm-demo --sim-control --pipeline --take-over
+```
+
+点击视频中央开始，WASD 移动、鼠标转向。按住 **Tab** 看队伍血量；按 **B**
+打开补给，点 **CLOSE**、再按 **B** 或按 **Esc** 关闭。面板打开立即停止移动，
+鼠标只操作 HUD。关面板后重新按方向键才会移动。驾驶中 **Esc** 释放鼠标；
+切出窗口也会停止，返回后点画面恢复。自由驾驶不受练习局 30 秒结算影响，
+HUD 数值取固定练习快照。录像和 `--hud-demo` 保持原有行为，不发 MQTT。
+
+已有 [BUAA 原生工具](3rdparty/README.md#buaa-fork-and-compatibility-tests)时，可在另一个终端
+发一组协议消息：向前、停步右转、再转回。用它单独检查后端，不需要启动 VKMS。
+
+```bash
+./build/buaa-ffmpeg9/rm_client --subscribe none \
+  --publish-scenario tools/simulator/walk-turn.json --publish-interval 500 --duration 2
+```
+
+`--fps 30` 可降低编码负载（默认目标 60）；`--frames 120` 发满指定帧数后退出。
+`--control-port` 和 `--video-port` 可改本机端口。
