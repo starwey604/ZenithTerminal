@@ -22,7 +22,10 @@
       "inherits": "base",
       "displayName": "Native Clang",
       "cacheVariables": {
-        "ZT_PLATFORM": "native"
+        "ZT_PLATFORM": "native",
+        "ZT_ENABLE_DRM": "ON",
+        "ZT_ENABLE_PREVIEW": "ON",
+        "ZT_VIDEO_BACKEND": "vaapi"
       }
     },
     {

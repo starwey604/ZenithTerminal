@@ -73,34 +73,20 @@ if(ZT_ENABLE_DRM)
     add_subdirectory(src/core)
     add_subdirectory(src/ui)
     add_subdirectory(src/display/drm)
-    target_sources(zenith_terminal PRIVATE src/app/drm_demo.cpp)
-    target_compile_definitions(zenith_terminal PRIVATE ZT_ENABLE_DRM=1)
-    target_link_libraries(zenith_terminal PRIVATE zenith_display_drm zenith_ui)
-    if(ZT_VIDEO_BACKEND STREQUAL "vaapi")
-        target_sources(zenith_terminal PRIVATE src/app/video_player.cpp)
-        target_link_libraries(zenith_terminal PRIVATE zenith_decoder_vaapi zenith_video_file zenith_backend)
-        target_compile_definitions(zenith_terminal PRIVATE ZT_ENABLE_VIDEO=1)
-    endif()
-    if(ZT_ENABLE_PREVIEW)
-        if(ZT_VIDEO_BACKEND STREQUAL "vaapi")
-            set(_upstream_proto "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/BUAABackend/proto")
-            add_custom_command(
-                OUTPUT "${_generated}/rm2027_client_up.pb.cc" "${_generated}/rm2027_client_up.pb.h"
-                COMMAND "${ZT_HOST_PROTOC}" --proto_path=${_upstream_proto} --cpp_out=${_generated}
-                        "${_upstream_proto}/rm2027_client_up.proto"
-                DEPENDS "${ZT_HOST_PROTOC}" "${_upstream_proto}/rm2027_client_up.proto"
-                VERBATIM)
-            target_sources(zenith_terminal PRIVATE src/app/sim_pilot.cpp "${_generated}/rm2027_client_up.pb.cc")
-            target_compile_definitions(zenith_terminal PRIVATE ZT_ENABLE_SIM_CONTROL=1)
-        endif()
-        add_subdirectory(src/preview)
-        target_compile_definitions(zenith_terminal PRIVATE ZT_ENABLE_PREVIEW=1)
-        target_link_libraries(zenith_terminal PRIVATE zenith_preview)
-    endif()
 endif()
 
-if(ZT_ENABLE_DRM AND BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
-    add_test(NAME drm-demo-cli COMMAND ${CMAKE_COMMAND}
-        -DAPP=$<TARGET_FILE:zenith_terminal> -P ${PROJECT_SOURCE_DIR}/tests/demo_cli.cmake)
-    set_tests_properties(drm-demo-cli PROPERTIES LABELS unit TIMEOUT 15)
+if(ZT_ENABLE_PREVIEW AND ZT_VIDEO_BACKEND STREQUAL "vaapi")
+    add_subdirectory(src/preview)
+    set(_upstream_proto "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/BUAABackend/proto")
+    add_custom_command(
+        OUTPUT "${_generated}/rm2027_client_up.pb.cc" "${_generated}/rm2027_client_up.pb.h"
+        COMMAND "${ZT_HOST_PROTOC}" --proto_path=${_upstream_proto} --cpp_out=${_generated}
+                "${_upstream_proto}/rm2027_client_up.proto"
+        DEPENDS "${ZT_HOST_PROTOC}" "${_upstream_proto}/rm2027_client_up.proto"
+        VERBATIM)
+    target_sources(zenith_terminal PRIVATE src/app/desktop_receiver.cpp src/app/sim_pilot.cpp
+        src/app/video_player.cpp "${_generated}/rm2027_client_up.pb.cc")
+    target_compile_definitions(zenith_terminal PRIVATE ZT_DESKTOP_RECEIVER=1)
+    target_link_libraries(zenith_terminal PRIVATE zenith_decoder_vaapi zenith_backend
+        zenith_display_drm zenith_preview zenith_ui)
 endif()

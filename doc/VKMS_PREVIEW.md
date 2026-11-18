@@ -1,10 +1,6 @@
 # 本机运行双 plane 与 writeback 预览
 
-同一个 `ZenithTerminal` 现在支持 `--drm-demo`：NV12 测试图和 SDL 透明 UI
-分别提交到两个 DRM plane，VKMS 在内核中合成，writeback 完成后显示到桌面窗口。
-不需要 BUAA、网络、实际解码器或目标板。
-
-![实际 SDL 桌面预览窗口](evidence/vkms-preview-window-2026-11-12.png)
+桌面客户端将 NV12 图传和 SDL 透明 HUD 分别提交到两个 DRM plane，由 VKMS 合成后显示在窗口中。
 
 ## 1. 构建
 
@@ -24,8 +20,8 @@ SDL 仅为 preview 开启 Wayland/X11 和 OpenGL；没有开启 SDL KMSDRM 或 V
 `zenith_ui` 仍只使用软件 renderer 画到显示模块提供的内存，不创建窗口。
 
 正式应用 CMake target 为 `zenith_terminal`；输出仍叫 `ZenithTerminal`，
-原来的 `--self-check`、默认 smoke 行为和 `ZenithTerminal` 构建目标继续可用。
-两个新功能选项默认 OFF，仅使用原 smoke 不需要 libdrm/X11。
+桌面 `native` 预设默认启用 DRM、SDL 预览与 VAAPI，无参数运行时打开 UDP 3334 接收窗口。
+离线自检请显式使用 `--self-check`。
 
 ## 2. 将 VKMS 从桌面暂时释放
 
@@ -48,69 +44,23 @@ sudo udevadm trigger --action=remove /sys/devices/faux/vkms/drm/card0
 
 客户端以普通用户运行，通过 `drmIsMaster()` 确认独占控制权。仍被桌面占用时
 明确报错退出，不尝试夺取控制权、不自动提权、不终止桌面进程。
-`--take-over` 只允许替换已独占设备上遗留的 ACTIVE 状态，不能绕过 DRM master。
+客户端只在已独占的 VKMS 卡上复用遗留的显示状态。
 
-## 3. TEST_ONLY，再运行预览
-
-```bash
-# 分配真实的 NV12、ARGB、XR24 writeback framebuffer，但不提交显示变化。
-./build/native/bin/ZenithTerminal --drm-demo --take-over --test-only
-
-# 持续预览；Escape、关闭窗口或 Ctrl+C 结束。
-./build/native/bin/ZenithTerminal --drm-demo --take-over --frames 0
-
-# 有限次测试并保存真正的 writeback 图像。
-./build/native/bin/ZenithTerminal --drm-demo --take-over \
-  --frames 120 --capture /tmp/zenith-writeback.bmp
-```
-
-默认自动查找 VKMS；`--device /dev/dri/cardN` 可显式指定设备。默认仍为
-1280×720，可用 `--size 1920x1080` 对齐 RM2027 视频规格。宽高必须为偶数、
-在 320×240～4096×2160 范围内，且设备提供对应模式。要求线性 NV12 primary、线性 ARGB8888 overlay、XR24 writeback
-和对应显示模式。缺少所需组合直接报错，不换成 SDL 合成。
-
-默认运行 300 帧；`--no-preview` 不创建桌面窗口，仍执行真实 KMS 合成、
-writeback 和像素校验。`--capture` 在第 31 帧及指定的最后一帧保存 BMP；
-文件不存在的目录会导致报错并清理。TEST_ONLY 模式不生成截图。
-
-预览右侧的 **INPUT CHECK** 用于测试键鼠。移动到按钮上会高亮，按住左键或
-Space 会点亮按钮，松开后右下角计数加一。左键需在按钮内按下并松开；
-拖到按钮外松开或切出窗口会取消操作。缩放窗口后仍按画面内容命中，
-letterbox 黑边不参与交互。按钮直接画在 ARGB UI plane；桌面窗口显示的是
-包含该反馈的 VKMS writeback。
-
-要试业务界面而不是诊断按钮，见 [3V3 步兵 HUD](RMUL_3V3_HUD.md)。
-
-每次运行都会先执行带真实 FB 的 atomic TEST_ONLY。实际提交使用两个缓冲槽
-轮换：只修改未被扫描输出的槽；blocking atomic commit 完成替换，再等待
-writeback fence 成功后读取结果、校验和预览。预览只上传这张 XR24 图，不接触
-视频/UI 源图。最大节奏设为 30 帧/秒，实际速度由软件 VKMS 和显示链路决定。
-
-### 1080p 的调试入口
-
-加载累计优化补丁并释放 VKMS 后：
+## 3. 启动接收窗口
 
 ```bash
-./build/native/bin/ZenithTerminal --drm-demo --size 1920x1080 \
-  --pipeline --take-over --uncapped --frames 0
+./build/native/bin/ZenithTerminal
 ```
 
-`--pipeline` 将一次同步 present 拆为 blocking commit 和 writeback 等待：
-commit 返回后，旧扫描槽已释放；应用在这个槽准备下一帧，同时内核读取当前槽。
-随后等待当前 fence，再校验和预览。仍只有两个槽、一次在途 writeback；不覆盖扫描中
-或正在写回的缓冲，也不丢帧。原同步 `present()` 和默认运行方式保留。
-OpenGL 只呈现已经完成的 writeback 图像，视频与 UI 仍由 VKMS 的两个 plane 合成。
+首帧到达后按解码尺寸配置显示模式。待确认的硬件组合是线性 NV12 primary、
+ARGB8888 overlay 和 XR24 writeback；窗口显示的是 writeback 结果。
+可以用[模拟器](../README.md#用可交互的-3d-场景调图传)驾驶或用[录像](VIDEO_PLAYBACK.md)测试 HUD。
 
 可选硬件生命周期回归（会修改指定虚拟卡的 KMS 状态，不纳入普通 CTest）：
 
 ```bash
 ./build/native/app/src/display/drm/zenith_drm_lifecycle_test /dev/dri/card0 --take-over
 ```
-
-透明 UI 使用预乘 alpha，匹配 KMS 默认混合语义。底部三个验证点的 alpha
-分别是 0、128、255；NV12 背景灰度随帧变化，每帧从 writeback 校验三个点的
-RGB（容差 3）。它同时验证透明/半透明/不透明混合、图层顺序及输出确实更新，
-不能用只显示上一张图蒙混通过。
 
 ## 4. 退出与交回桌面
 
@@ -120,7 +70,7 @@ TEST_ONLY 不改变初始显示状态。若内核 fence 超时，程序报告并
 完成，不提前回收仍在使用的写回缓冲。
 
 最后关闭 DRM fd 后，内核 fbdev 可能重新点亮自己的默认模式；这不代表客户端
-仍持有 master。因此下次运行通常仍使用 `--take-over`。本轮测试确认该行为存在。
+仍持有 master。客户端下次打开时会复用已释放的虚拟卡。
 
 **先结束客户端，再交回桌面：**
 
@@ -148,10 +98,7 @@ python3 tools/check-rk-elf.py build/rk3566-clang/bin/ZenithTerminal --sdk-root "
 ```
 
 板端构建同一份 DRM atomic、缓冲管理、SDL 离屏 UI 和应用代码；不构建桌面
-preview，也不链接 X11。构建已启用 SDL 的 libudev 支持；上述控件当前在
-桌面预览中启用。示例默认要求 writeback，可通过 `--no-writeback --no-preview` 关闭；
-是否适合板上直接运行需等实机能力探测，不将 writeback 作为普通 HDMI
-显示的必要条件。本轮完成交叉编译与用户态测试，不代表已经完成 Rockchip 上板合成。
+preview，也不链接 X11。构建已启用 SDL 的 libudev 支持；板端 MPP 尚未实现。
 
 ## 实现位置与验收
 
@@ -159,7 +106,7 @@ preview，也不链接 X11。构建已启用 SDL 的 libudev 支持；上述控�
   路由选择、TEST_ONLY、atomic 提交、writeback fence、双缓冲与退出清理。
 - `src/ui/ui.cpp`：SDL 离屏 UI，按真实 pitch 写入外部 ARGB 缓冲并预乘 alpha。
 - `src/preview/preview.cpp`：纯 writeback 图像窗口；独立 `zenith_preview` 库。
-- `src/app/drm_demo.cpp`：NV12 测试源、模块组装、每帧验证、信号与参数处理。
+- `src/app/desktop_receiver.cpp`：等待首帧、显示视频和 HUD、分派输入。
 - `tests/ui_tests.cpp`：透明像素/预乘值和 pitch padding；纳入 `zenith_tests`。
 
 2026-11-12 验收：
@@ -185,10 +132,4 @@ preview，也不链接 X11。构建已启用 SDL 的 libudev 支持；上述控�
 [VKMS 配置](https://docs.kernel.org/gpu/vkms.html)、
 [KWin DRM 设备事件处理](https://github.com/KDE/kwin/blob/master/src/backends/drm/drm_backend.cpp)。
 
-## 分段计时与性能对照
-
-新增 `--profile`、`--warmup`、`--uncapped`、`--video-format`、`--state` 和
-`--no-writeback` 对照参数；含义与测量结果见 [性能记录](VKMS_PERFORMANCE.md)。
-
-使用当前优化模块调试时加 `--uncapped` 解除默认约 30 FPS 限速。
-模块需临时加载，具体步骤与恢复方法见 [补丁说明](../patches/linux-vkms/README.md)。
+历史性能数据和测量方法见[性能记录](VKMS_PERFORMANCE.md)。

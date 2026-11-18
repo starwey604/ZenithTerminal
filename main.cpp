@@ -12,8 +12,8 @@
 #include <thread>
 
 #include "smoke.pb.h"
-#ifdef ZT_ENABLE_DRM
-#include "src/app/drm_demo.hpp"
+#ifdef ZT_DESKTOP_RECEIVER
+#include "src/app/desktop_receiver.hpp"
 #endif
 
 namespace {
@@ -74,8 +74,15 @@ void self_check() {
 } // namespace
 
 int main(int argc, char** argv) {
-#ifdef ZT_ENABLE_DRM
-    if (argc >= 2 && std::string_view(argv[1]) == "--drm-demo") return run_drm_demo(argc - 1, argv + 1);
+#ifdef ZT_DESKTOP_RECEIVER
+    if (argc == 1) {
+        try {
+            return zenith::run_desktop_receiver();
+        } catch (const std::exception& error) {
+            std::cerr << "Desktop receiver: " << error.what() << '\n';
+            return 1;
+        }
+    }
 #endif
     if (argc > 2 || (argc == 2 && std::string_view(argv[1]) != "--self-check")) {
         std::cerr << "Usage: ZenithTerminal [--self-check]\n";

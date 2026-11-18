@@ -25,12 +25,38 @@ unsigned movement(SDL_Scancode code) {
 SimPilot::SimPilot(Preview& window, ui::InfantryHud& hud, core::InfantryPractice& round, int width,
                    int height)
     : window_(window), hud_(hud), round_(round), sx_(ui::canvas_width / width),
-      sy_(ui::canvas_height / height), focused_(window.focused()) {
-    mqtt::connect_options opts(MQTTVERSION_3_1_1);
-    opts.set_clean_session(true);
-    opts.set_connect_timeout(3);
-    mqtt_.connect(opts)->wait();
-    std::cout << "SIM CONTROL READY tcp://127.0.0.1:3333 / KeyboardMouseControl\n" << std::flush;
+      sy_(ui::canvas_height / height), focused_(window.focused()) {}
+void SimPilot::offline() {
+    if (online_) std::cerr << "Simulator control disconnected; video continues\n";
+    online_ = false;
+    armed_ = false;
+    route();
+    dirty_ = false;
+    retry_at_ = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+}
+void SimPilot::update_connection() {
+    try {
+        if (connecting_) {
+            if (!connecting_->try_wait()) return;
+            connecting_.reset();
+        }
+        if (mqtt_.is_connected()) {
+            if (!online_) {
+                online_ = true;
+                std::cout << "SIM CONTROL READY 127.0.0.1:3333" << std::endl;
+            }
+        } else if (online_) {
+            offline();
+        } else if (std::chrono::steady_clock::now() >= retry_at_) {
+            mqtt::connect_options opts(MQTTVERSION_3_1_1);
+            opts.set_clean_session(true);
+            opts.set_connect_timeout(3);
+            connecting_ = mqtt_.connect(opts);
+        }
+    } catch (const mqtt::exception&) {
+        connecting_.reset();
+        offline();
+    }
 }
 SimPilot::~SimPilot() {
     try {
@@ -47,7 +73,9 @@ SimPilot::~SimPilot() {
 }
 bool SimPilot::panel() const { return hud_.stats_visible(Stage::live) || hud_.supply_visible(Stage::live); }
 ui::PilotView SimPilot::view() const {
-    return driving_ ? ui::PilotView::driving : panel() ? ui::PilotView::panel : ui::PilotView::pointer;
+    if (panel()) return ui::PilotView::panel;
+    if (!online_) return ui::PilotView::offline;
+    return driving_ ? ui::PilotView::driving : ui::PilotView::pointer;
 }
 void SimPilot::publish() {
     rm_client_up::KeyboardMouseControl msg;
@@ -59,20 +87,24 @@ void SimPilot::publish() {
     msg.set_left_button_down(left_);
     msg.set_right_button_down(right_);
     msg.set_mid_button_down(middle_);
-    mqtt_.publish("KeyboardMouseControl", msg.SerializeAsString(), 1, false);
+    try {
+        mqtt_.publish("KeyboardMouseControl", msg.SerializeAsString(), 1, false);
+    } catch (const mqtt::exception&) {
+        offline();
+        return;
+    }
     dx_ -= x;
     dy_ -= y;
     wheel_ = 0;
     dirty_ = false;
 }
 void SimPilot::flush() {
-    if (!mqtt_.is_connected())
-        throw std::runtime_error("simulator MQTT disconnected");
-    if (dirty_)
+    update_connection();
+    if (online_ && dirty_)
         publish();
 }
 void SimPilot::route() {
-    const bool next = focused_ && armed_ && !panel();
+    const bool next = online_ && focused_ && armed_ && !panel();
     if (driving_ == next)
         return;
     driving_ = next;
@@ -80,8 +112,8 @@ void SimPilot::route() {
     keys_ = 0;
     dx_ = dy_ = wheel_ = 0;
     left_ = right_ = middle_ = false;
-    publish();
     window_.set_relative(next);
+    if (online_) publish();
     hud_.leave();
 }
 bool SimPilot::handle(const SDL_Event& e) {
@@ -147,7 +179,7 @@ bool SimPilot::handle(const SDL_Event& e) {
         } else if (e.button.button == SDL_BUTTON_LEFT) {
             const float x = e.button.x * sx_, y = e.button.y * sy_;
             hud_.move(x, y);
-            if (!armed_ && !panel() && e.button.down && hud_.over_video())
+            if (online_ && !armed_ && !panel() && e.button.down && hud_.over_video())
                 armed_ = true;
             else
                 hud_.mouse(e.button.down, round_, sim_hud_time);

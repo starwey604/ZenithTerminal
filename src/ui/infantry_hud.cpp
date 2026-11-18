@@ -97,7 +97,23 @@ const char* stage_name(Stage stage) {
     }
     return "";
 }
+void draw_interrupted(Painter& p) {
+    constexpr Box warning{672,878,576,50};
+    p.outline(warning,panel,amber);
+    p.centered(warning,891,"图传中断 · 保留最后一帧",2,amber);
+}
 } // namespace
+
+void draw_waiting(void* pixels, int width, int height, int pitch) {
+    detail::Canvas canvas{pixels, width, height, pitch};
+    canvas.pixel_coordinates();
+    Painter p{canvas, width / design_width, height / design_height, {}};
+    p.fill({0,0,design_width,design_height}, navy);
+    p.text(960,466,"RMUL  /  VIDEO",2,mint,Painter::Align::center);
+    p.text(960,514,"未收到图传",4,ink,Painter::Align::center);
+    p.text(960,600,"正在监听 UDP 3334",2,muted,Painter::Align::center);
+    canvas.finish();
+}
 
 void InfantryHud::move(float x, float y) {
     x_ = x * (design_width / canvas_width);
@@ -198,7 +214,7 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
     p.centered(timer,47,sim ? "自由驾驶" : stage_name(s.stage),2,mint);
     if (sim) {
         p.centered(timer,88,pilot == PilotView::driving ? "WASD 底盘 / 鼠标 Gimbal" :
-                   pilot == PilotView::panel ? "面板操作" : "点击画面开始驾驶");
+                   pilot == PilotView::offline ? "控制未连接" : pilot == PilotView::panel ? "面板操作" : "点击画面开始驾驶");
     } else {
         p.centered(timer,77,s.stage == Stage::preparation ? "--:--" : clock_text(s.seconds_left),5);
     }
@@ -300,11 +316,7 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
         p.text(1396,852,"仅查看",2,muted);
         button(close_supply,Target::close_supply,"关闭");
     }
-    if (video_frozen) {
-        constexpr Box warning{672,878,576,50};
-        p.outline(warning,panel,amber);
-        p.centered(warning,891,"图传中断 · 保留最后一帧",2,amber);
-    }
+    if (video_frozen) draw_interrupted(p);
     canvas.finish();
 }
 } // namespace zenith::ui

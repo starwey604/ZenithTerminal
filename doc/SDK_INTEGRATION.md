@@ -13,10 +13,11 @@ C/C++ 标准库开发文件。应用构建在宿主机运行，Ubuntu 容器用�
 ```bash
 cd /home/ww/codings/ZenithTerminal
 git submodule update --init --recursive
-cmake --preset native
-cmake --build --preset native
-ctest --preset native
-./build/native/bin/ZenithTerminal --self-check
+# 仅构建无窗口的自检版本；日常桌面客户端直接用 native 预设。
+cmake --preset native -B build/native-smoke -DZT_ENABLE_DRM=OFF -DZT_ENABLE_PREVIEW=OFF -DZT_VIDEO_BACKEND=none
+cmake --build build/native-smoke
+ctest --test-dir build/native-smoke --output-on-failure
+./build/native-smoke/bin/ZenithTerminal --self-check
 ```
 
 成功时输出 `SELF-CHECK PASS`。程序不打开窗口、不连接 broker、不访问 DRM。

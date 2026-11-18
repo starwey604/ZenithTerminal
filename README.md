@@ -6,6 +6,7 @@
 
 ```bash
 git submodule update --init --recursive
+git lfs pull --include='assets/fonts/*'
 cmake --preset native
 cmake --build --preset native
 ctest --preset native
@@ -17,8 +18,19 @@ ctest --preset native
 - [Linux SD 制卡：生成整盘镜像、检查与确认后写卡](doc/ZERO3E_SD_CARD.md)
 - [开发计划：VKMS 双 plane 桌面预览](doc/DEVELOPMENT_PLAN.md)
 
-程序位于 `build/native/bin/ZenithTerminal`。运行 `--self-check` 无需窗口、
-broker 或目标板。目标工具链准备完成后，使用 `rk3566-clang` preset；
+## 启动桌面接收端
+
+```bash
+./build/native/bin/ZenithTerminal
+```
+
+窗口打开后监听所有本机 IPv4 接口的 **UDP 3334**。没有首帧时显示「未收到图传」并持续等待；
+首帧到达后，同一窗口显示视频和步兵 HUD。客户端在后台连接本机 MQTT 3333；
+控制未连接时仍能看图传和操作面板。中途断流会保留最后一帧并提示「图传中断」。
+
+桌面预设启用 VAAPI 和 SDL 预览。显示视频需要[已释放的 VKMS 虚拟卡](doc/VKMS_PREVIEW.md)；
+接收端只在该虚拟卡上复用遗留的显示状态。离线自检用 `--self-check`，无需窗口、broker 或目标板。
+目标工具链准备完成后，使用 `rk3566-clang` preset；
 SDK 路径通过 `-DZT_RK_SDK_ROOT=...` 指定。
 
 ## DRM 能力探测
@@ -35,39 +47,16 @@ cmake --build --preset native
 依赖、交叉构建与运行结果见 [DRM 探测指南](doc/DRM_PROBE.md)。
 模块边界与实施顺序见 [模块划分](doc/MODULES.md)。
 
-## VKMS 双 plane 预览
-
-```bash
-cmake --preset native -DZT_ENABLE_DRM=ON -DZT_ENABLE_PREVIEW=ON
-cmake --build --preset native
-# 先按指南释放 VKMS，再运行：
-./build/native/bin/ZenithTerminal --drm-demo --take-over --frames 0
-```
-
-[运行、设备交接与恢复指南](doc/VKMS_PREVIEW.md) 包含 TEST_ONLY、截图、
-交叉编译和实测结果。默认启动与 `--self-check` 仍只运行原有 smoke。
-
-RM2027 的 1080p 调试使用 `--size 1920x1080 --pipeline --uncapped`；
-需要先临时加载下面记录的累计 VKMS 补丁。
-
-[分段计时、对照实验与 VKMS 优化补丁](doc/VKMS_PERFORMANCE.md)。
-
 ## 用录制视频调 UI
 
-素材位于 `assets/video/`，用 Git LFS 管理。先取得素材并开启本机视频后端：
+先开客户端，再在另一个终端将录像作为普通 UDP 图传发送，不需要模拟器：
 
 ```bash
-git lfs pull --include='assets/video/*,assets/fonts/*'
-cmake --preset native -DZT_ENABLE_DRM=ON -DZT_ENABLE_PREVIEW=ON -DZT_VIDEO_BACKEND=vaapi
-cmake --build --preset native
-# 临时加载优化模块并释放 VKMS 后：
-./build/native/bin/ZenithTerminal --drm-demo \
-  --video-file assets/video/demo-1080p60.mp4 --video-loop --pipeline --take-over --frames 0
+git lfs pull --include='assets/video/*'
+./build/native/bin/zenith_video_replay --file assets/video/demo-1080p60.mp4 --loops 0
 ```
 
-[文件播放、BUAA UDP 回放、交叉构建和验证记录](doc/VIDEO_PLAYBACK.md)。
-当前桌面路径明确下载 VAAPI surface 到 CPU NV12，并继续使用真实双 plane；
-DMA-BUF 零拷贝和板端 MPP 尚未实现。
+[UDP 回放与视频链路](doc/VIDEO_PLAYBACK.md) · [VKMS 性能记录](doc/VKMS_PERFORMANCE.md)
 
 ## 用可交互的 3D 场景调图传
 
@@ -84,18 +73,13 @@ OpenGL 和带 libx265 的 FFmpeg 开发库（libavcodec、libavformat、libavuti
 
 相机由本机 MQTT 3333 上的 `KeyboardMouseControl` 驱动：W/S/A/D 平移，鼠标
 增量转动视角，松键或断开连接停止移动。模拟器窗口不接管键鼠，窗口底栏也不进入视频。
-要直接用真实客户端驾驶，先按[预览指南](doc/VKMS_PREVIEW.md)确认 VKMS 可用，
-再用启用了 VAAPI 和 SDL 预览的 native 客户端连接：
-
-```bash
-./build/native/bin/ZenithTerminal --drm-demo --sim-control --pipeline --take-over
-```
+先开客户端、后开模拟器即可；控制连通后窗口会提示「点击画面开始驾驶」。
 
 点击视频中央开始，WASD 移动、鼠标转向。按住 **Tab** 看队伍血量；按 **B**
 打开补给，点「关闭」、再按 **B** 或按 **Esc** 关闭。面板打开立即停止移动，
 鼠标只操作 HUD。关面板后重新按方向键才会移动。驾驶中 **Esc** 释放鼠标；
 切出窗口也会停止，返回后点画面恢复。自由驾驶不受练习局 30 秒结算影响，
-HUD 数值取固定练习快照。录像和 `--hud-demo` 保持原有行为，不发 MQTT。
+HUD 数值取固定练习快照。
 
 已有 [BUAA 原生工具](3rdparty/README.md#buaa-fork-and-compatibility-tests)时，可在另一个终端
 发一组协议消息：向前、停步右转、再转回。用它单独检查后端，不需要启动 VKMS。

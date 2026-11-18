@@ -11,11 +11,7 @@ RMUL 以控制度分胜负，首页不照搬他们的基地血条、自动切屏
 | 底栏 | 本机血量、热量、缓冲能量和剩余允许发弹量；补给入口与按键提示。 |
 | 临时面板 | 比赛中按住 **Tab** 看双方重装、步兵、哨兵的血量，松开即收起。点击「查看补给」查看金币、17 mm 兑换比例和当前是否可补给；**Esc** 先关面板，再退出预览。 |
 
-赛前默认选中「血量优先 / 冷却优先」，也可以点选「功率优先 / 爆发优先」。
-爆发优先的热量上限为 230，冷却速率为 14/秒。
-点击「确认并开始」锁定选择，进入五秒倒计时。练习局以十倍速推进
-五分钟比赛计时（实际 30 秒）；结算保留最终控制度和胜方。练习数据不发往赛事引擎，
-补给面板只查看，不扣金币或增加允许发弹量。
+当前桌面客户端使用比赛中的固定练习快照；面板只读，不向赛事引擎提交操作。
 
 规则依据：[联盟赛规则 V1.0.0](https://bbs.robomaster.com/wiki/20204847/1969150)
 §3.1.2、§3.3.3–3.3.4、§3.3.7。首版只显示协议明确提供的全局控制度；
@@ -32,29 +28,12 @@ HUD 字形，RK3566 和本机可执行文件都内置字形，无需运行时字
 
 ## 本机预览
 
-按[视频调试](VIDEO_PLAYBACK.md)启用 VAAPI、DRM 和 SDL 预览，并按
-[VKMS 设备交接](VKMS_PREVIEW.md)确认虚拟卡已释放。直接用本地素材试看：
-
-```bash
-./build/native/bin/ZenithTerminal --drm-demo --hud-demo \
-  --video-file assets/video/demo-1080p60.mp4 --video-loop \
-  --pipeline --take-over --frames 0
-```
-
-要验证真实断流，用同一个素材走本机 UDP。先启动终端一，再在收到
-`VIDEO RX READY` 后启动终端二：
-
-```bash
-# 终端一：接收
-./build/native/bin/ZenithTerminal --drm-demo --hud-demo --video-udp 3334 \
-  --pipeline --take-over --frames 0
-
-# 终端二：回放
-./build/native/bin/zenith_video_replay --file assets/video/demo-1080p60.mp4 --loops 0
-```
+先启动 `ZenithTerminal`，再启动 `zenith_simulator` 或[录像回放发送器](VIDEO_PLAYBACK.md)。
+来流后 HUD 自动出现。控制连通后点击视频开始驾驶；Tab 按住查看血量，B 切换补给，
+Esc 先关面板，再释放鼠标，最后退出。面板打开时不会把操作传给模拟器。
 
 在比赛阶段停掉回放。最后一张解码画面会保留，约半秒没有新帧后显示
-「图传中断 · 保留最后一帧」，HUD 与模拟局继续更新。重新启动回放，收到新解码帧后
+「图传中断 · 保留最后一帧」，HUD 仍可操作。重新启动回放，收到新解码帧后
 恢复「图传正常」。模拟裁判状态和实际视频新鲜度各自更新。
 
 视频仍写 NV12 plane，SDL 只绘制预乘 ARGB HUD；VKMS atomic 合成后的

@@ -21,6 +21,11 @@ class SimPilot {
     core::InfantryPractice& round_;
     float sx_, sy_;
     mqtt::async_client mqtt_{"tcp://127.0.0.1:3333", "3"};
+    mqtt::token_ptr connecting_;
+    std::chrono::steady_clock::time_point retry_at_{};
+    bool online_ = false;
+    void update_connection();
+    void offline();
     bool focused_, armed_ = false, driving_ = false, dirty_ = false;
     unsigned keys_ = 0;
     double dx_ = 0, dy_ = 0;

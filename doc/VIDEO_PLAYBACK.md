@@ -1,8 +1,7 @@
 # 用录制视频调试双 plane UI
 
-当前支持两种输入：直接循环读本地 HEVC 文件，或者由本机模拟发送端通过
-BUAA/RM2027 UDP 协议回放同一素材。二者都走 VAAPI 硬解、NV12 视频 plane、
-SDL 透明 UI plane，再由 VKMS writeback 显示桌面窗口。
+录制素材与模拟器均通过 BUAA/RM2027 UDP 送到同一个客户端，走 VAAPI 硬解、NV12 视频 plane、
+SDL 透明 HUD 和 VKMS writeback。
 
 ## 构建与素材
 
@@ -19,50 +18,25 @@ ctest --preset native
 
 新增的桌面 FFmpeg 依赖通过宿主机 pkg-config 查找：libavcodec/libavformat ≥60、
 libavutil ≥58；需要能打开 VAAPI 的 render node。已验证 CachyOS FFmpeg 9.0.2、
-Radeon 890M 的 `/dev/dri/renderD128`。不静默回退软件解码；设备不同用 `--va-device` 指定。
+Radeon 890M 的 `/dev/dri/renderD128`。不静默回退软件解码；
 这是原有固定源码依赖之外的显式桌面系统依赖，不带入 RK sysroot。
 
 素材规格、来源和重建脚本见 [assets/video](../assets/video/README.md)。
 若工作区里只有 LFS 指针，程序提示运行 `git lfs pull`。
 
-## 最方便的日常入口：本地循环播放
+## 接收与回放
 
-先按 [VKMS 设备交接指南](VKMS_PREVIEW.md)释放虚拟卡，并临时加载
-[累计优化模块](../patches/linux-vkms/README.md)。可选设置合成队列核组以减少长帧。
-不要将命令指向桌面正在使用的真实 GPU。
+按 [VKMS 设备交接指南](VKMS_PREVIEW.md)释放虚拟卡，然后分别运行：
 
 ```bash
-./build/native/bin/ZenithTerminal --drm-demo \
-  --video-file assets/video/demo-1080p60.mp4 --video-loop \
-  --pipeline --take-over --frames 0
+# 终端一：客户端，在所有 IPv4 接口监听 UDP 3334
+./build/native/bin/ZenithTerminal
+
+# 终端二：将录像发往本机 UDP 3334
+./build/native/bin/zenith_video_replay --file assets/video/demo-1080p60.mp4 --loops 0
 ```
 
-窗口关闭、Escape 或 Ctrl-C 退出。去掉 `--video-loop` 会在文件结束时退出并显示最后一帧；
-`--frames N` 可限制 UI 提交次数。分辨率从首个解码帧取得，显式 `--size` 必须匹配。
-视频模式默认按 60 Hz 调 UI，原测试图模式仍保持原来约 30 FPS 的默认限制。
-`--uncapped` 只取消 UI 限速，不改变文件或发送器的时间戳节奏。
-
-`--test-only` 使用真实首个解码帧创建两个 FB；`--capture out.bmp` 保存 writeback。
-`--no-writeback --no-preview` 可测提交路径，但不提供像素验收。
-
-## 接收和循环发送：两个终端
-
-释放 VKMS 后先启动接收端；初始等待视频最多 10 秒。出现 `VIDEO RX READY` 后启动发送端。
-默认仅绑定/发送到 `127.0.0.1:3334`，不需要 MQTT broker。
-
-```bash
-# 终端一：正式客户端的 UDP 输入
-./build/native/bin/ZenithTerminal --drm-demo --video-udp 3334 \
-  --pipeline --take-over --frames 0
-
-# 终端二：开发工具，不属于板端正式客户端
-./build/native/bin/zenith_video_replay \
-  --file assets/video/demo-1080p60.mp4 --loops 0
-```
-
-`--loops 0` 无限回放，`--loops 2` 发两遍。发送端 `--host/--port` 与接收端
-`--video-bind/--video-udp` 配对配置；一个接收端口只由一个进程占用。
-停止发送后客户端保持最后一帧，UI 继续更新；发送端重新启动后会等待随机访问帧恢复。
+`--loops 0` 无限回放。客户端在首帧之前持续等待；停止发送后客户端保持最后一帧，UI 继续更新；发送端重新启动后会等待随机访问帧恢复。
 
 每个完整 Annex-B AU 使用一组帧号，分片带 8 字节大端头，单个 UDP 数据报最多
 1400 字节（1392 字节负载）。不是 RTP 或 MPEG-TS，也不能直接用 FFmpeg UDP 输出替代。
@@ -72,12 +46,8 @@ Radeon 890M 的 `/dev/dri/renderD128`。不静默回退软件解码；设备不�
 ## 数据与模块边界
 
 ```text
-HEVC MP4 → zenith_video_file → owning Annex-B AU ─────────────────────┐
-                               ↓ 模拟发送器                         │
-                        BUAA UDP header + fragments                  │
-                               ↓                                     │
-                 zenith_backend 重组、断流标记 ───────────────────────┤
-                                                                     ↓
+HEVC MP4 → 回放发送器 → BUAA UDP 分片 → zenith_backend 重组、断流标记
+                                             ↓
                       zenith_video::Decoder → zenith_decoder_vaapi
                                              ↓ VA surface
                                       显式下载到 CPU NV12
@@ -94,18 +64,18 @@ HEVC MP4 → zenith_video_file → owning Annex-B AU ─────────
 - `zenith_backend`：直接编译固定 BUAA 子模块的 `udp_header.cpp`；组帧适配参考其
   indexed-fragment/total-length 方案，增加连续分片检查、内存上限、超时、旧包过滤与重启处理。
   公共 API 只传 Zenith AU。没有修改上游 BGR API，也没有链接它的旧 FFmpeg 编解码器。
-- 应用播放器线程负责解码和文件定时；只覆盖最新**已解码**帧，显示慢时不积累播放延迟。
+- 应用播放器线程负责 UDP 接收与解码，文件定时由回放发送器负责；只覆盖最新**已解码**帧，显示慢时不积累播放延迟。
   压缩帧出现编号缺口时重置解码器并等待随机访问帧，不随意跳过有依赖的 P 帧。
 - DRM 新视频入口要求 COLOR_ENCODING/COLOR_RANGE 属性，按解码元数据配置；测试图仍是
   BT.601 full range。本素材为 BT.709 limited。流中尺寸/色彩发生变化会明确报错并清理，
-  当前不动态重配 CRTC。`--state delta` 同样保留首次设置的色彩属性。
+  当前不动态重配 CRTC。
 
 当前是**明确选择的桌面 CPU staging 路径**，尚未实现 VAAPI DMA-BUF 导出/导入，
 也未验证 modifier 互通。板端 MPP/VOP2 零拷贝仍是后续工作。
 BUAA 子模块已切到 starwey604 的 fork，原 BGR 解码器的 FFmpeg 9 兼容性已修复，
 并通过 FFmpeg 9.0.2 / 4.4.2 编解码回归。原 BUAA 工具可单独构建；Zenith 仍走
 上述 VAAPI 路径。固定提交、构建和验证见 [第三方依赖说明](../3rdparty/README.md)。
-录像回放不使用 MQTT。[桌面自由驾驶](../README.md#用可交互的-3d-场景调图传)通过 MQTT 向本机模拟器发送键鼠输入；HUD 数值仍来自本地练习数据。
+录像发送器不使用 MQTT。[桌面自由驾驶](../README.md#用可交互的-3d-场景调图传)通过 MQTT 向本机模拟器发送键鼠输入；HUD 数值仍来自本地练习数据。
 
 ## RK3566 与测试
 
@@ -115,7 +85,7 @@ cmake --preset rk3566-clang -DZT_ENABLE_DRM=ON -DZT_ENABLE_PREVIEW=OFF \
 cmake --build --preset rk3566-clang
 ```
 
-`none` 保留原示例/测试图；MPP 未实现，因此不提供假 MPP 选项或软件回退。
+`none` 保留离线自检；MPP 未实现，因此不提供假 MPP 选项或软件回退。
 `ZT_ENABLE_VIDEO_TRANSPORT=ON` 可独立构建无 FFmpeg 依赖的 UDP 层及测试，VAAPI 模式自动包含它。
 不开启新功能的原 smoke 不要求 BUAA 视频源或 FFmpeg。
 

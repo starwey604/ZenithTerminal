@@ -147,7 +147,7 @@ struct AtomicDisplay::Impl {
                 }
             }
         }
-        require(selected, "no eligible CRTC (use --take-over for inherited active state) with requested mode, selected linear video primary, ARGB overlay and requested writeback");
+        require(selected, "no eligible CRTC with requested mode, selected linear video primary, ARGB overlay and requested writeback");
         auto* conn = drmModeGetConnectorCurrent(device.value, connector.id);
         require(conn, "get selected connector failed");
         for (int i = 0; i < conn->count_modes; ++i)

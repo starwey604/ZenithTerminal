@@ -3,7 +3,7 @@
 #include <zenith/infantry.hpp>
 
 namespace zenith::ui {
-enum class PilotView { practice, pointer, driving, panel };
+enum class PilotView { practice, offline, pointer, driving, panel };
 class InfantryHud {
 public:
     // Pointer positions are in the shared 1280 × 720 input canvas coordinates.
