@@ -147,7 +147,7 @@ bool SimPilot::handle(const SDL_Event& e) {
         } else if (e.button.button == SDL_BUTTON_LEFT) {
             const float x = e.button.x * sx_, y = e.button.y * sy_;
             hud_.move(x, y);
-            if (!armed_ && !panel() && e.button.down && x >= 0 && x < ui::canvas_width && y > 98 && y < 632)
+            if (!armed_ && !panel() && e.button.down && hud_.over_video())
                 armed_ = true;
             else
                 hud_.mouse(e.button.down, round_, sim_hud_time);

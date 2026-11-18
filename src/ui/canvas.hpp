@@ -3,6 +3,7 @@
 #include <zenith/ui.hpp>
 #include <SDL3/SDL.h>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 
@@ -41,6 +42,14 @@ public:
         ok(SDL_SetRenderDrawColor(r, red, green, blue, 255));
         ok(SDL_RenderDebugText(r, x / scale, y / scale, value.c_str()));
         ok(SDL_SetRenderScale(r, sx_, sy_));
+    }
+
+    // Bitmap glyph runs are opaque; the spaces between them leave the panel or video intact.
+    void glyph_runs(std::span<const SDL_FRect> runs, Uint8 red, Uint8 green, Uint8 blue) {
+        if (runs.empty()) return;
+        auto* r = renderer_.get();
+        ok(SDL_SetRenderDrawColor(r, red, green, blue, 255));
+        ok(SDL_RenderFillRects(r, runs.data(), static_cast<int>(runs.size())));
     }
 
     void pixel_coordinates() { ok(SDL_SetRenderScale(renderer_.get(), 1, 1)); }

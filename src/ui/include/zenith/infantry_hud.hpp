@@ -6,8 +6,10 @@ namespace zenith::ui {
 enum class PilotView { practice, pointer, driving, panel };
 class InfantryHud {
 public:
+    // Pointer positions are in the shared 1280 × 720 input canvas coordinates.
     void move(float x, float y);
     void leave();
+    bool over_video() const;
     void mouse(bool down, core::InfantryPractice& round, core::InfantryPractice::Time now);
     void toggle_supply() { supply_ = !supply_; pressed_ = Target::none; }
     void tab(bool down) { tab_ = down; }

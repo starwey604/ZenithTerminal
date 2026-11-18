@@ -23,7 +23,10 @@ SDK 路径通过 `-DZT_RK_SDK_ROOT=...` 指定。
 
 ## DRM 能力探测
 
+启用 DRM 时，构建机需有 Python 3 和 Git LFS，用于生成 HUD 的内置像素字形。
+
 ```bash
+git lfs pull --include='assets/fonts/*'
 cmake --preset native -DZT_ENABLE_DRM=ON
 cmake --build --preset native
 ./build/native/bin/zenith_drm_probe --driver vkms
@@ -54,7 +57,7 @@ RM2027 的 1080p 调试使用 `--size 1920x1080 --pipeline --uncapped`；
 素材位于 `assets/video/`，用 Git LFS 管理。先取得素材并开启本机视频后端：
 
 ```bash
-git lfs pull --include='assets/video/*'
+git lfs pull --include='assets/video/*,assets/fonts/*'
 cmake --preset native -DZT_ENABLE_DRM=ON -DZT_ENABLE_PREVIEW=ON -DZT_VIDEO_BACKEND=vaapi
 cmake --build --preset native
 # 临时加载优化模块并释放 VKMS 后：
@@ -89,7 +92,7 @@ OpenGL 和带 libx265 的 FFmpeg 开发库（libavcodec、libavformat、libavuti
 ```
 
 点击视频中央开始，WASD 移动、鼠标转向。按住 **Tab** 看队伍血量；按 **B**
-打开补给，点 **CLOSE**、再按 **B** 或按 **Esc** 关闭。面板打开立即停止移动，
+打开补给，点「关闭」、再按 **B** 或按 **Esc** 关闭。面板打开立即停止移动，
 鼠标只操作 HUD。关面板后重新按方向键才会移动。驾驶中 **Esc** 释放鼠标；
 切出窗口也会停止，返回后点画面恢复。自由驾驶不受练习局 30 秒结算影响，
 HUD 数值取固定练习快照。录像和 `--hud-demo` 保持原有行为，不发 MQTT。

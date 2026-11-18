@@ -11,12 +11,13 @@
 在仓库根目录执行：
 
 ```bash
+git lfs pull --include='assets/fonts/*'
 cmake --preset native -DZT_ENABLE_DRM=ON -DZT_ENABLE_PREVIEW=ON
 cmake --build --preset native
 ctest --preset native
 ```
 
-本机需要 libdrm、Wayland/X11、xkbcommon、EGL/OpenGL 开发文件，以及可用的桌面会话。
+本机需要 Python 3、libdrm、Wayland/X11、xkbcommon、EGL/OpenGL 开发文件，以及可用的桌面会话。
 SDL 仅为 preview 开启 Wayland/X11 和 OpenGL；没有开启 SDL KMSDRM 或 Vulkan。
 默认由 SDL 选择窗口后端和 renderer，启动日志打印实际选择；
 `SDL_VIDEO_DRIVER=x11` / `SDL_RENDER_DRIVER=software` 可用于对照。

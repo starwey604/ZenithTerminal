@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 namespace {
 void check_size(int width, int height) {
@@ -54,6 +55,26 @@ void check_input_button() {
     expect(true, false, 2);
 }
 
+void check_hud_glyphs(int width, int height) {
+    const int pitch = width*4 + 64;
+    std::vector<std::uint8_t> pixels(pitch*height, 0xa5);
+    zenith::ui::InfantryHud hud;
+    hud.draw(pixels.data(), width, height, pitch, {}, false);
+    auto pixel = [&](int x, int y) {
+        std::uint32_t p;
+        std::memcpy(&p, pixels.data() + (y*height/1080)*pitch + (x*width/1920)*4, 4);
+        return p;
+    };
+    // On-pixels from the first BDF row of the two Chinese glyphs in the title,
+    // followed by an off-pixel and a clear part of the overlay.
+    if (pixel(645,241) != 0xffecf3f7 || pixel(681,241) != 0xffecf3f7 ||
+        pixel(625,241) != 0xff0b161f || pixel(440,540) != 0)
+        throw std::runtime_error("HUD Fusion Pixel glyph or background mismatch");
+    for (int y = 0; y < height; ++y)
+        for (int x = width*4; x < pitch; ++x)
+            if (pixels[y*pitch+x] != 0xa5) throw std::runtime_error("HUD glyph rendering overwrote pitch padding");
+}
+
 void check_infantry_hud() {
     using namespace zenith;
     using namespace std::chrono_literals;
@@ -72,17 +93,21 @@ void check_infantry_hud() {
     auto before = round.snapshot(epoch);
     expect(before.stage == Stage::preparation && before.max_health == 350 && before.max_heat == 88,
            "HUD default loadout");
-    hud.move(680, 290);
+    hud.move(640, 96);
+    expect(hud.over_video(), "HUD pointer enters video below top bar");
+    hud.move(640, 628);
+    expect(!hud.over_video(), "HUD pointer at footer is not over video");
+    hud.move(720, 270);
     hud.mouse(true, round, epoch);
     expect(round.snapshot(epoch).chassis == core::Chassis::health, "HUD must commit on release");
-    hud.move(610, 290);
+    hud.move(520, 270);
     hud.mouse(false, round, epoch);
     expect(round.snapshot(epoch).chassis == core::Chassis::health, "HUD release on another button");
-    click(680, 290, epoch);
-    click(680, 390, epoch);
+    click(720, 270, epoch);
+    click(720, 370, epoch);
     before = round.snapshot(epoch);
     expect(before.max_health == 300 && before.max_heat == 230, "HUD selected loadout");
-    click(750, 475, epoch);
+    click(640, 475, epoch);
     round.select(core::Launcher::cooling);
     auto countdown = round.snapshot(epoch + 4999ms);
     expect(round.snapshot(epoch).seconds_left == 5 && countdown.stage == Stage::countdown &&
@@ -95,20 +120,20 @@ void check_infantry_hud() {
     expect(round.snapshot(later).supply_available, "HUD scripted supply availability");
     hud.tab(true);
     expect(hud.stats_visible(Stage::live), "HUD Tab down");
-    click(1110, 660, later);
+    click(1160, 660, later);
     expect(hud.supply_visible(Stage::live) && hud.stats_visible(Stage::live), "HUD supply and read-only Tab overlap");
     hud.tab(false);
     expect(!hud.stats_visible(Stage::live) && hud.supply_visible(Stage::live), "HUD Tab up preserves supply");
     expect(hud.escape(Stage::live) && !hud.supply_visible(Stage::live), "HUD Escape closes supply first");
-    hud.move(1110, 660);
+    hud.move(1160, 660);
     hud.mouse(true, round, later);
     hud.tab(true);
     hud.cancel();
-    hud.move(1110, 660);
+    hud.move(1160, 660);
     hud.mouse(false, round, later);
     expect(!hud.supply_visible(Stage::live) && !hud.stats_visible(Stage::live), "HUD focus loss clears holds");
-    click(1110, 660, later);
-    click(1150, 565, later);
+    click(1160, 660, later);
+    click(1180, 575, later);
     expect(!hud.supply_visible(Stage::live), "HUD close button");
     auto final = round.snapshot(epoch + 35s);
     expect(final.stage == Stage::settlement && final.seconds_left == 0 && final.red_control > final.blue_control,
@@ -116,4 +141,11 @@ void check_infantry_hud() {
     expect(!hud.escape(Stage::settlement), "HUD settlement has no menu");
 }
 } // namespace
-void ui_tests() { check_size(1280,720); check_size(1920,1080); check_input_button(); check_infantry_hud(); }
+void ui_tests() {
+    for (auto [width, height] : {std::pair{1280,720}, std::pair{1920,1080}}) {
+        check_size(width,height);
+        check_hud_glyphs(width,height);
+    }
+    check_input_button();
+    check_infantry_hud();
+}

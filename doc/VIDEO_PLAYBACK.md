@@ -11,7 +11,7 @@ SDL 透明 UI plane，再由 VKMS writeback 显示桌面窗口。
 ```bash
 git submodule update --init --recursive
 git lfs install --local
-git lfs pull --include='assets/video/*'
+git lfs pull --include='assets/video/*,assets/fonts/*'
 cmake --preset native -DZT_ENABLE_DRM=ON -DZT_ENABLE_PREVIEW=ON -DZT_VIDEO_BACKEND=vaapi
 cmake --build --preset native
 ctest --preset native

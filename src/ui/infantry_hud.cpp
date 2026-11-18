@@ -1,42 +1,86 @@
 #include <zenith/infantry_hud.hpp>
 #include "canvas.hpp"
+#include "hud_glyphs.hpp"
 
 #include <algorithm>
-#include <array>
-#include <string>
+#include <cmath>
+#include <string_view>
+#include <vector>
 
 namespace zenith::ui {
 namespace {
 using core::Stage;
+constexpr float design_width = 1920, design_height = 1080;
 
 struct Box {
     float x, y, w, h;
-    bool contains(float px, float py) const { return x <= px && px < x+w && y <= py && py < y+h; }
+    bool contains(float px, float py) const { return x <= px && px < x + w && y <= py && py < y + h; }
 };
-constexpr Box health{364, 267, 266, 60}, power{650, 267, 266, 60};
-constexpr Box cooling{364, 362, 266, 60}, burst{650, 362, 266, 60};
-constexpr Box start{604, 448, 312, 54}, supply{1032, 642, 210, 44};
-constexpr Box close_supply{1090, 545, 142, 42};
+constexpr Box health{624,362,326,88}, power{970,362,326,88};
+constexpr Box cooling{624,521,326,88}, burst{970,521,326,88};
+constexpr Box start{624,682,672,68}, supply{1616,962,240,62}, close_supply{1694,838,162,50};
+constexpr Box top{36,30,1848,114}, bottom{36,942,1848,102};
+constexpr Box video{0,top.y + top.h,design_width,bottom.y - (top.y + top.h)};
 
 struct Color { Uint8 r, g, b; };
-constexpr Color panel{9, 18, 27}, raised{23, 39, 51}, border{64, 90, 105};
-constexpr Color ink{235, 244, 248}, muted{166, 189, 202}, mint{108, 247, 204};
-constexpr Color red{255, 132, 129}, blue{136, 195, 255}, amber{255, 207, 108};
+constexpr Color navy{10,20,29}, panel{11,22,31}, card{20,39,52}, edge{44,68,83};
+constexpr Color ink{236,243,247}, muted{159,182,197}, mint{121,245,204};
+constexpr Color red{255,146,148}, blue{143,195,255}, amber{255,205,120};
+constexpr Color hover{34,66,74};
+
+const detail::PixelGlyph& glyph_for(Uint32 code) {
+    const auto it = std::ranges::lower_bound(detail::pixel_glyphs, code, {}, &detail::PixelGlyph::code);
+    if (it != std::end(detail::pixel_glyphs) && it->code == code) return *it;
+    return detail::pixel_glyphs['?' - ' ']; // All printable ASCII is present in order.
+}
 
 struct Painter {
     detail::Canvas& canvas;
+    float sx, sy;
+    enum class Align { left, center, right };
+    std::vector<SDL_FRect> runs;
+
+    SDL_FRect pixels(Box b) const {
+        const float x = std::round(b.x * sx), y = std::round(b.y * sy);
+        return {x, y, std::round((b.x + b.w) * sx) - x, std::round((b.y + b.h) * sy) - y};
+    }
     void fill(Box b, Color c, Uint8 alpha = 255) {
-        canvas.rect(b.x, b.y, b.w, b.h, c.r, c.g, c.b, alpha);
+        const auto r = pixels(b);
+        canvas.rect(r.x, r.y, r.w, r.h, c.r, c.g, c.b, alpha);
     }
-    void panel_box(Box b, Color accent = border, Uint8 alpha = 241) {
-        fill(b, panel, alpha);
-        fill({b.x,b.y,b.w,2}, accent);
+    void outline(Box b, Color body, Color stroke = edge, Uint8 alpha = 255) {
+        fill(b, body, alpha);
+        fill({b.x,b.y,b.w,1}, stroke);
+        fill({b.x,b.y+b.h-1,b.w,1}, stroke);
+        fill({b.x,b.y+1,1,b.h-2}, stroke);
+        fill({b.x+b.w-1,b.y+1,1,b.h-2}, stroke);
     }
-    void text(float x, float y, const std::string& s, float scale = 1.5f, Color c = ink) {
-        canvas.text(x, y, s, c.r, c.g, c.b, scale);
+    void text(float x, float y, std::string_view s, int zoom = 2, Color c = ink, Align align = Align::left) {
+        auto walk = [s](auto visit) {
+            auto* cursor = s.data();
+            auto len = s.size();
+            while (const auto code = SDL_StepUTF8(&cursor, &len))
+                visit(glyph_for(code));
+        };
+        if (align != Align::left) {
+            int advance = 0;
+            walk([&](const auto& glyph) { advance += glyph.advance; });
+            x -= advance * zoom / (align == Align::center ? 2.0f : 1.0f);
+        }
+        runs.clear();
+        walk([&](const auto& glyph) {
+            for (int i = 0; i < glyph.run_count; ++i) {
+                const auto run = detail::pixel_runs[glyph.first_run + i];
+                const auto r = pixels({x + run.x * zoom, y + run.y * zoom,
+                                       static_cast<float>(run.width * zoom), static_cast<float>(zoom)});
+                if (r.w && r.h) runs.push_back(r);
+            }
+            x += glyph.advance * zoom;
+        });
+        canvas.glyph_runs(runs, c.r, c.g, c.b);
     }
-    void centered(Box b, float y, const std::string& s, float scale, Color c = ink) {
-        text(b.x + (b.w - s.size() * 8 * scale) / 2, y, s, scale, c);
+    void centered(Box b, float y, std::string_view s, int zoom = 2, Color c = ink) {
+        text(b.x + b.w / 2, y, s, zoom, c, Align::center);
     }
 };
 
@@ -46,17 +90,22 @@ std::string clock_text(int seconds) {
 }
 const char* stage_name(Stage stage) {
     switch (stage) {
-    case Stage::preparation: return "PREPARATION";
-    case Stage::countdown: return "COUNTDOWN";
-    case Stage::live: return "MATCH LIVE";
-    case Stage::settlement: return "FINAL";
+    case Stage::preparation: return "准备阶段";
+    case Stage::countdown: return "开局倒计时";
+    case Stage::live: return "比赛中";
+    case Stage::settlement: return "比赛结束";
     }
     return "";
 }
 } // namespace
 
-void InfantryHud::move(float x, float y) { x_ = x; y_ = y; }
+void InfantryHud::move(float x, float y) {
+    x_ = x * (design_width / canvas_width);
+    y_ = y * (design_height / canvas_height);
+}
 void InfantryHud::leave() { move(-1, -1); }
+bool InfantryHud::over_video() const { return video.contains(x_, y_); }
+
 void InfantryHud::cancel() {
     leave();
     pressed_ = Target::none;
@@ -109,126 +158,152 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
                        bool video_frozen, PilotView pilot) const {
     const bool sim = pilot != PilotView::practice;
     detail::Canvas canvas{pixels, width, height, pitch};
-    Painter p{canvas};
+    canvas.pixel_coordinates();
+    Painter p{canvas, width / design_width, height / design_height, {}};
+    p.runs.reserve(512);
     const auto hovered = hit(s.stage);
-    auto button = [&](Box b, Target target, const char* name, bool selected = false, const char* note = nullptr) {
-        const bool is_hovered = target == hovered;
-        const bool held = is_hovered && target == pressed_;
-        p.fill(b, held ? mint : is_hovered ? Color{39, 68, 76} : raised);
-        p.fill({b.x, b.y, 3, b.h}, selected || is_hovered ? mint : border);
-        p.text(b.x+12, b.y+(note ? 10 : (b.h-14)/2), name, 1.75f, held ? panel : selected ? mint : ink);
-        if (note) p.text(b.x+12, b.y+37, note, 1.5f, held ? panel : muted);
-    };
-
-    constexpr Box top{24,20,1232,78}, center{520,20,240,78};
-    p.panel_box(top);
-    p.text(40, 32, "ZENITH / RMUL 27", 1.5f, muted);
-    p.text(40, 57, "03 INFANTRY", 2, ink);
-    p.text(1004, 32, sim ? "SIM / LOCAL" : "PRACTICE / 10X", 1.5f, muted);
-    p.text(1004, 59, video_frozen ? "VIDEO FROZEN" : "VIDEO LIVE", 1.75f, video_frozen ? amber : mint);
-
-    constexpr Box red_score{294,20,226,78}, blue_score{760,20,226,78};
-    p.panel_box(red_score, red);
-    p.panel_box(blue_score, blue);
-    p.centered(red_score, 32, "RED / YOUR CONTROL", 1.5f, red);
-    p.centered(blue_score, 32, "BLUE / CONTROL", 1.5f, blue);
-    p.centered(red_score, 55, std::to_string(s.red_control), 3.5f);
-    p.centered(blue_score, 55, std::to_string(s.blue_control), 3.5f);
-    p.centered(center, 29, sim ? "FREE DRIVE" : stage_name(s.stage), 1.5f, mint);
-    if (sim) p.centered(center, 58, pilot == PilotView::driving ? "WASD + MOUSE" :
-                         pilot == PilotView::panel ? "HUD / POINTER" : "CLICK TO DRIVE", 1.75f);
-    else p.centered(center, 50, s.stage == Stage::preparation ? "--:--" : clock_text(s.seconds_left), 3.75f);
-
-    // The video's center stays clear while driving.
-    if (s.stage == Stage::live) {
-        p.fill({615,359,16,2}, mint, 200);
-        p.fill({649,359,16,2}, mint, 200);
-        p.fill({639,335,2,16}, mint, 200);
-        p.fill({639,369,2,16}, mint, 200);
-        p.fill({639,359,2,2}, ink, 230);
-    }
-
-    p.panel_box({24,632,1232,64});
-    auto meter = [&](float x, const char* label, int value, int max, Color accent) {
-        p.text(x, 642, label, 1.5f, muted);
-        auto number = std::to_string(value);
-        if (max != 0) number += "/" + std::to_string(max);
-        p.text(x, 662, number, 2);
-        if (max != 0) {
-            p.fill({x,686,144,3}, border);
-            p.fill({x,686,144.f * std::clamp(static_cast<float>(value)/max, 0.f, 1.f),3}, accent);
+    auto button = [&](Box b, Target target, const char* label, bool selected = false, const char* note = nullptr) {
+        const bool hot = target == hovered;
+        const bool held = hot && target == pressed_;
+        const bool primary = target == Target::start;
+        const auto body = held ? mint : hot ? hover : primary ? mint : (selected || !note) ? card : navy;
+        const auto border = held || hot || primary || selected ? mint : edge;
+        const auto title = held || (primary && !hot) ? navy : selected || hot ? mint : ink;
+        p.outline(b, body, border);
+        if (note) {
+            if (selected) p.fill({b.x,b.y,4,b.h}, mint);
+            p.text(b.x+18,b.y+12,label,3,title);
+            p.text(b.x+18,b.y+54,note,2,held ? navy : muted);
+        } else {
+            const int zoom = primary ? 3 : 2;
+            p.centered(b, b.y + std::floor((b.h - 12*zoom)/2), label, zoom, title);
         }
     };
-    meter(40, "HEALTH", s.health, s.max_health, mint);
-    meter(238, "HEAT", s.heat, s.max_heat, amber);
-    meter(436, "ENERGY / J", s.energy, s.max_energy, blue);
-    meter(634, "17 MM ALLOWED", s.ammo, 0, ink);
-    if (s.stage == Stage::live) {
-        p.text(810, 656, "HOLD TAB", 1.75f, stats_visible(s.stage) ? mint : ink);
-        p.text(810, 676, "TEAM HEALTH", 1.25f, muted);
-        button(supply, Target::supply, sim ? "B / SUPPLY" : s.supply_available ? "SUPPLY READY" : "SUPPLY", supply_visible(s.stage));
+
+    p.outline(top, navy);
+    p.text(60,48,"ZENITH / RMUL 27",2,muted);
+    p.text(60,83,"03  步兵",3);
+    p.text(1860,49,sim ? "本机模拟" : "本机练习 / 10 倍速",2,muted,Painter::Align::right);
+    const auto signal = video_frozen ? amber : mint;
+    p.text(1860,90,video_frozen ? "图传中断" : "图传正常",2,signal,Painter::Align::right);
+    p.fill({1746,98,8,8}, signal);
+
+    constexpr Box red_score{484,30,308,114}, timer{792,30,336,114}, blue_score{1128,30,308,114};
+    p.fill(red_score,panel); p.fill({red_score.x,red_score.y,red_score.w,2},red);
+    p.fill(blue_score,panel); p.fill({blue_score.x,blue_score.y,blue_score.w,2},blue);
+    p.centered(red_score,47,"红方控制度 / 己方",2,red);
+    p.centered(blue_score,47,"蓝方控制度",2,blue);
+    p.centered(red_score,77,std::to_string(s.red_control),5);
+    p.centered(blue_score,77,std::to_string(s.blue_control),5);
+    p.centered(timer,47,sim ? "自由驾驶" : stage_name(s.stage),2,mint);
+    if (sim) {
+        p.centered(timer,88,pilot == PilotView::driving ? "WASD 底盘 / 鼠标 Gimbal" :
+                   pilot == PilotView::panel ? "面板操作" : "点击画面开始驾驶");
     } else {
-        p.text(810, 656, s.chassis == core::Chassis::health ? "HEALTH PRIORITY" : "POWER PRIORITY", 1.5f, muted);
-        p.text(810, 675, s.launcher == core::Launcher::cooling ? "COOLING PRIORITY" : "BURST PRIORITY", 1.5f, muted);
+        p.centered(timer,77,s.stage == Stage::preparation ? "--:--" : clock_text(s.seconds_left),5);
+    }
+
+    // During play, the video center is left clear except for the reticle.
+    if (s.stage == Stage::live) {
+        p.fill({929,539,19,2},mint,200);
+        p.fill({972,539,19,2},mint,200);
+        p.fill({959,509,2,19},mint,200);
+        p.fill({959,552,2,19},mint,200);
+        p.fill({959,539,2,2},ink,230);
+    }
+
+    p.outline(bottom,navy);
+    auto meter = [&](float x, const char* label, int value, int max, Color accent) {
+        p.text(x,954,label,2,muted);
+        auto number = std::to_string(value);
+        if (max != 0) number += "/" + std::to_string(max);
+        p.text(x,985,number,3);
+        if (max != 0) {
+            p.fill({x,1027,202,3},edge);
+            p.fill({x,1027,202.f * std::clamp(static_cast<float>(value)/max,0.f,1.f),3},accent);
+        }
+    };
+    meter(60,"血量",s.health,s.max_health,mint);
+    meter(327,"射击热量",s.heat,s.max_heat,amber);
+    meter(594,"缓冲能量 / J",s.energy,s.max_energy,blue);
+    meter(861,"允许发弹量 / 发",s.ammo,0,ink);
+    p.fill({1205,959,2,66},edge);
+    if (s.stage == Stage::live) {
+        p.text(1240,981,"按住 Tab  查看队伍血量",2,stats_visible(s.stage) ? mint : muted);
+        button(supply,Target::supply,sim ? "B  查看补给" : "查看补给",supply_visible(s.stage));
+    } else {
+        const auto chassis = s.chassis == core::Chassis::health ? "血量优先" : "功率优先";
+        const auto launcher = s.launcher == core::Launcher::cooling ? "冷却优先" : "爆发优先";
+        p.text(1240,981,std::string(chassis) + " / " + launcher,2,muted);
     }
 
     if (s.stage == Stage::preparation) {
-        p.panel_box({340,174,600,367}, mint, 249);
-        p.text(364, 195, "SET YOUR LOADOUT", 2.75f);
-        p.text(364, 246, "01 / CHASSIS", 1.5f, muted);
-        button(health, Target::health, "HEALTH PRIORITY", s.chassis == core::Chassis::health, "350 HP  /  75 W");
-        button(power, Target::power, "POWER PRIORITY", s.chassis == core::Chassis::power, "300 HP  /  90 W");
-        p.text(364, 341, "02 / LAUNCHER", 1.5f, muted);
-        button(cooling, Target::cooling, "COOLING PRIORITY", s.launcher == core::Launcher::cooling, "88 HEAT  /  24 PER S");
-        button(burst, Target::burst, "BURST PRIORITY", s.launcher == core::Launcher::burst, "230 HEAT  / 12 PER S");
-        p.text(364, 471, "LOCAL PRACTICE", 1.5f, muted);
-        button(start, Target::start, "CONFIRM & START", true);
-        p.text(364, 519, "LOADOUT LOCKS AT START", 1.25f, muted);
+        constexpr Box choices{592,209,736,656};
+        p.outline(choices,panel);
+        p.fill({592,209,736,3},mint);
+        p.text(624,236,"赛前选择",4);
+        p.fill({624,307,672,1},edge);
+        p.text(624,325,"底盘 Chassis",2,muted);
+        button(health,Target::health,"血量优先",s.chassis == core::Chassis::health,"血量 350 / 功率 75 W");
+        button(power,Target::power,"功率优先",s.chassis == core::Chassis::power,"血量 300 / 功率 90 W");
+        p.text(624,481,"发射机构",2,muted);
+        button(cooling,Target::cooling,"冷却优先",s.launcher == core::Launcher::cooling,"上限 88 / 冷却 24/秒");
+        button(burst,Target::burst,"爆发优先",s.launcher == core::Launcher::burst,"上限 230 / 冷却 14/秒");
+        p.fill({624,644,672,1},edge);
+        button(start,Target::start,"确认并开始");
+        p.centered(choices,784,"开始后无法更改配置",2,muted);
     } else if (s.stage == Stage::countdown) {
-        constexpr Box card{476,250,328,156};
-        p.panel_box(card, mint);
-        p.centered(card, 270, "MATCH STARTS IN", 1.75f, muted);
-        p.centered(card, 305, std::to_string(s.seconds_left), 8, mint);
-        p.centered(card, 382, "LOADOUT LOCKED", 1.5f, muted);
+        constexpr Box countdown{710,392,500,262};
+        p.outline(countdown,panel);
+        p.fill({countdown.x,countdown.y,countdown.w,3},mint);
+        p.centered(countdown,420,"比赛即将开始",3);
+        p.centered(countdown,476,std::to_string(s.seconds_left),9,mint);
+        p.centered(countdown,609,"配置已锁定",2,muted);
     } else if (s.stage == Stage::settlement) {
-        constexpr Box card{392,235,496,210};
+        constexpr Box result{620,357,680,318};
         const bool red_win = s.red_control > s.blue_control, blue_win = s.blue_control > s.red_control;
-        p.panel_box(card, red_win ? red : blue_win ? blue : mint, 249);
-        p.centered(card, 259, "PRACTICE RESULT", 1.75f, muted);
-        p.centered(card, 297, red_win ? "RED WINS" : blue_win ? "BLUE WINS" : "DRAW", 4, ink);
-        p.centered(card, 358, std::to_string(s.red_control) + "  /  " + std::to_string(s.blue_control) + " CP", 2.5f);
-        p.centered(card, 407, "ESC TO EXIT", 1.5f, muted);
+        const auto winner_color = red_win ? red : blue_win ? blue : mint;
+        p.outline(result,panel);
+        p.fill({result.x,result.y,result.w,3},winner_color);
+        p.centered(result,389,"练习结算",3,muted);
+        p.centered(result,445,red_win ? "红方获胜" : blue_win ? "蓝方获胜" : "平局",5,winner_color);
+        p.centered(result,536,"控制度 " + std::to_string(s.red_control) + " / " + std::to_string(s.blue_control),3);
+        p.centered(result,616,"按 Esc 退出",2,muted);
     }
 
     if (stats_visible(s.stage)) {
-        p.panel_box({24,120,344,204}, mint);
-        p.text(40, 135, "TEAM HEALTH", 2);
-        p.text(207, 164, "RED", 1.5f, red);
-        p.text(285, 164, "BLUE", 1.5f, blue);
-        const char* roles[]{"1 HEAVY", "3 INFANTRY", "7 SENTRY"};
+        p.outline({36,178,396,266},panel,edge,246);
+        p.fill({36,178,396,2},mint);
+        p.text(57,193,"队伍血量",3);
+        constexpr float red_column = 289, blue_column = 380;
+        const auto centered = Painter::Align::center;
+        p.text(red_column,239,"红方",2,red,centered);
+        p.text(blue_column,239,"蓝方",2,blue,centered);
+        const char* roles[]{"01  重装", "03  步兵", "07  哨兵"};
         for (int i = 0; i < 3; ++i) {
-            const float y = static_cast<float>(185 + 32*i);
-            if (i == 1) p.fill({35,y,322,28}, raised);
-            p.text(40, y+7, roles[i]);
-            p.text(207, y+7, std::to_string(s.red_health[i]), 1.75f);
-            p.text(285, y+7, std::to_string(s.blue_health[i]), 1.75f);
+            const float y = 274.f+37*i;
+            if (i == 1) p.fill({50,y-4,368,32},card);
+            p.text(57,y,roles[i]);
+            p.text(red_column,y,std::to_string(s.red_health[i]),2,ink,centered);
+            p.text(blue_column,y,std::to_string(s.blue_health[i]),2,ink,centered);
         }
-        p.text(40, 298, "RELEASE TAB TO HIDE", 1.25f, muted);
+        p.text(57,400,"松开 Tab 收起",2,muted);
     }
     if (supply_visible(s.stage)) {
-        p.panel_box({860,383,396,223}, mint);
-        p.text(884, 400, "SUPPLY / 17 MM", 2);
-        p.text(884, 436, std::to_string(s.gold) + " TEAM GOLD", 2.25f);
-        p.text(884, 469, "10 GOLD / 10 ROUNDS", 1.75f, muted);
-        p.text(884, 499, s.supply_available ? "IN SUPPLY ZONE" : "SUPPLY ZONE REQUIRED", 1.75f,
+        p.outline({1368,622,516,290},panel,edge,246);
+        p.fill({1368,622,516,2},mint);
+        p.text(1396,642,"补给 / 17 mm",3);
+        p.text(1396,693,"队伍金币 " + std::to_string(s.gold),3);
+        p.text(1396,740,"10 金币 / 10 发",2,muted);
+        p.text(1396,781,s.supply_available ? "可在此处补给" : "进入补给区后可兑换",2,
                s.supply_available ? mint : amber);
-        p.text(884, 563, "VIEW ONLY", 1.5f, muted);
-        button(close_supply, Target::close_supply, "CLOSE");
+        p.text(1396,852,"仅查看",2,muted);
+        button(close_supply,Target::close_supply,"关闭");
     }
     if (video_frozen) {
-        constexpr Box warning{446,565,388,42};
-        p.panel_box(warning, amber, 255);
-        p.centered(warning, 578, "VIDEO FROZEN / LAST FRAME", 1.75f, amber);
+        constexpr Box warning{672,878,576,50};
+        p.outline(warning,panel,amber);
+        p.centered(warning,891,"图传中断 · 保留最后一帧",2,amber);
     }
     canvas.finish();
 }

@@ -8,8 +8,10 @@
 
 现有双平台 smoke 不要求 libdrm。新功能通过 `ZT_ENABLE_DRM=ON` 启用；
 本机需要 pkg-config 和 libdrm 开发文件（至少 2.4.110；CachyOS 的 libdrm 包包含头文件）。
+完整 DRM 构建也编译 HUD，需要宿主机 Python 3 和 Git LFS 字体资源。
 
 ```bash
+git lfs pull --include='assets/fonts/*'
 cmake --preset native -DZT_ENABLE_DRM=ON
 cmake --build --preset native
 ctest --preset native
