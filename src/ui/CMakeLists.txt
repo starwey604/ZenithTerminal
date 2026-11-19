@@ -6,10 +6,10 @@ set(_hud "${CMAKE_CURRENT_SOURCE_DIR}/infantry_hud.cpp")
 set(_setup "${CMAKE_CURRENT_SOURCE_DIR}/connection_page.cpp")
 set(_glyphs "${CMAKE_CURRENT_BINARY_DIR}/hud_glyphs.hpp")
 add_custom_command(OUTPUT "${_glyphs}"
-    COMMAND "${Python3_EXECUTABLE}" "${_font_gen}" "${_font}" "${_glyphs}" "${_hud}" "${_setup}"
-    DEPENDS "${_font_gen}" "${_font}" "${_hud}" "${_setup}"
+    COMMAND "${Python3_EXECUTABLE}" "${_font_gen}" "${_font}" "${_glyphs}" "${_hud}" "${_setup}" "${CMAKE_CURRENT_SOURCE_DIR}/video_status.cpp"
+    DEPENDS "${_font_gen}" "${_font}" "${_hud}" "${_setup}" "${CMAKE_CURRENT_SOURCE_DIR}/video_status.cpp"
     VERBATIM)
-add_library(zenith_ui STATIC ui.cpp "${_hud}" "${_glyphs}")
+add_library(zenith_ui STATIC ui.cpp video_status.cpp "${_hud}" "${_glyphs}")
 if(ZT_ENABLE_PREVIEW)
     target_sources(zenith_ui PRIVATE "${_setup}")
 endif()

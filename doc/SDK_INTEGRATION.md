@@ -121,8 +121,7 @@ host protoc。应用 `find_package()` 指定 staging 中的 CMake 配置，不�
 首个示例静态链接应用依赖，libc 和 C++ 系统运行库仍动态链接。Paho TLS
 关闭；默认 SDL 只启用离屏所需能力。可选 `ZT_ENABLE_PREVIEW=ON` 为本机开启
 Wayland/X11 窗口和 OpenGL writeback 预览；板端 preview=OFF 不引入这些依赖。
-所有构建均关闭 SDL KMSDRM。BUAA 子模块保持原版本，
-尚未链接；其拆分与 VAAPI/MPP 在后续里程碑接入。
+所有构建均关闭 SDL KMSDRM。图传构建复用固定 BUAA 子模块的 UDP 分片格式。
 各依赖版本见 [第三方依赖](../3rdparty/README.md)，后续路线见
 [开发计划](DEVELOPMENT_PLAN.md)。
 
@@ -140,7 +139,7 @@ Wayland/X11 窗口和 OpenGL writeback 预览；板端 preview=OFF 不引入这�
 `build/rk3566-clang/qemu-test.log`。两套构建日志分别在对应目录的 `build.log`。
 以上为 2026-11-12 的验证记录，当时目标板尚未到货。现在已完成第一版开发固件
 构建，应用自检已在 ZERO 3E 实板通过，见 [上板开发指南](ZERO3E_BRINGUP.md#2026-11-18-实板结果)。
-MPP 应用后端仍待实现。
+MPP 硬解与 HDMI 图传见[实板回放](ZERO3E_VIDEO.md)。
 
 ## 可选 DRM 探测模块
 

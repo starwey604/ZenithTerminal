@@ -42,13 +42,13 @@ VKMS 双 plane 预览，再接实际解码、网络和板端硬件；不提前�
 
 ## 配置方向
 
-已实现 `ZT_VIDEO_BACKEND=none|vaapi`、`ZT_ENABLE_DRM`、`ZT_ENABLE_PREVIEW`
+已实现 `ZT_VIDEO_BACKEND=none|vaapi|mpp`、`ZT_ENABLE_DRM`、`ZT_ENABLE_PREVIEW`
 和标准 `BUILD_TESTING`；没有另设 `ZT_DECODER` 别名。明确选择后端但缺少依赖时直接报错，
 不静默换后端。`ZT_ENABLE_VIDEO_TRANSPORT` 可独立开启无 FFmpeg 的 UDP 适配，
-VAAPI 模式自动构建它；MPP 完成后再增加实际后端选项。
+VAAPI 和 MPP 模式自动构建它。
 
 本机视频调试启用 DRM、preview 和 VAAPI；原 smoke 默认不启用视频。
-当前板端使用 none + DRM、不构建 preview；MPP 尚未实现。本机 SDL 预览需要窗口后端，板端不需要；
+板端独立图传程序使用 mpp + DRM，不构建 preview。本机 SDL 预览需要窗口后端，板端不需要；
 两端都不让 SDL KMSDRM 争抢控制权。
 
 ## 推进顺序与验收
@@ -71,5 +71,5 @@ VAAPI 模式自动构建它；MPP 完成后再增加实际后端选项。
 录制素材回放，并完成 BUAA fork 切换与原编解码器的 FFmpeg 新旧版本兼容修复。
 本机已可通过 [3V3 步兵 HUD](RMUL_3V3_HUD.md) 从 BUAA MQTT 接收裁判与机器人状态；本机模拟器发布蓝方第 2 局遥测并接收驾驶输入。
 HUD 与练习状态代码同时进入本机和 RK3566 构建。
-桌面端已接赛前选择、区内兑换和自动复活读条；直接 DMA-BUF 与板端 MPP 尚未完成。实现与证据见
+桌面端已接赛前选择、区内兑换和自动复活读条；板端 MPP 已通过[实板录像回放](ZERO3E_VIDEO.md)，当前使用 CPU 中转。实现与证据见
 [视频调试](VIDEO_PLAYBACK.md) 和 [VKMS 预览](VKMS_PREVIEW.md)。

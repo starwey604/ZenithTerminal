@@ -139,7 +139,9 @@ struct AtomicDisplay::Impl {
                     if (selected || (options.writeback && (!wb.writeback || !(wb.possible_crtcs & mask) ||
                         std::find(wb.writeback_formats.begin(), wb.writeback_formats.end(), DRM_FORMAT_XRGB8888) == wb.writeback_formats.end()))) continue;
                     for (const auto& v : snapshot.planes) for (const auto& u : snapshot.planes) {
-                        if (selected || v.type != "Primary" || u.type != "Overlay" ||
+                        const bool pair = (v.type == "Primary" && u.type == "Overlay") ||
+                            (!options.writeback && v.type == "Overlay" && u.type == "Primary");
+                        if (selected || !pair ||
                             !(v.possible_crtcs & u.possible_crtcs & mask) ||
                             !linear(v, options.video_format == VideoFormat::nv12 ? DRM_FORMAT_NV12 : DRM_FORMAT_XRGB8888) || !linear(u, DRM_FORMAT_ARGB8888)) continue;
                         crtc = c; connector = conn; writeback = wb; video = v; ui = u; selected = true;
@@ -147,7 +149,7 @@ struct AtomicDisplay::Impl {
                 }
             }
         }
-        require(selected, "no eligible CRTC with requested mode, selected linear video primary, ARGB overlay and requested writeback");
+        require(selected, "no eligible CRTC with requested mode, linear video and ARGB planes and requested writeback");
         auto* conn = drmModeGetConnectorCurrent(device.value, connector.id);
         require(conn, "get selected connector failed");
         for (int i = 0; i < conn->count_modes; ++i)

@@ -85,7 +85,7 @@ cmake --preset rk3566-clang -DZT_ENABLE_DRM=ON -DZT_ENABLE_PREVIEW=OFF \
 cmake --build --preset rk3566-clang
 ```
 
-`none` 保留离线自检；MPP 未实现，因此不提供假 MPP 选项或软件回退。
+`none` 保留离线自检；`mpp` 构建独立的[实板 HDMI 接收程序](ZERO3E_VIDEO.md)。
 `ZT_ENABLE_VIDEO_TRANSPORT=ON` 可独立构建无 FFmpeg 依赖的 UDP 层及测试，VAAPI 模式自动包含它。
 不开启新功能的原 smoke 不要求 BUAA 视频源或 FFmpeg。
 

@@ -26,6 +26,9 @@ private:
 };
 
 // External ARGB8888 pixels, no ownership and no window. Output is premultiplied.
+enum class VideoStatus { waiting, live, held };
+void draw_video_status(void* pixels, int width, int height, int pitch, VideoStatus status);
+
 void draw(void* pixels, int width, int height, int pitch, std::uint64_t frame,
           std::string_view source = {}, const InputButton* button = nullptr);
 }

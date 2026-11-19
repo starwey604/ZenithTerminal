@@ -1,5 +1,6 @@
 #include "desktop_receiver.hpp"
 #include "video_player.hpp"
+#include "../decoder/vaapi/vaapi.hpp"
 #include "sim_pilot.hpp"
 #include <zenith/display/atomic_display.hpp>
 #include <zenith/display/probe.hpp>
@@ -24,7 +25,7 @@ enum class End { quit, settings };
 End run_session(Preview& window, const ui::ConnectionSettings& config) {
     using namespace std::chrono_literals;
     std::vector<uint32_t> waiting(width * height);
-    VideoPlayer player("0.0.0.0", config.video_port, "/dev/dri/renderD128");
+    VideoPlayer player("0.0.0.0", config.video_port, video::make_vaapi_decoder("/dev/dri/renderD128"));
     std::unique_ptr<display::AtomicDisplay> display;
     std::shared_ptr<const video::Frame> shown;
     ui::InfantryHud hud;

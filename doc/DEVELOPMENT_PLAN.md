@@ -80,7 +80,7 @@ VKMS writeback 预览 / Rockchip HDMI
 
 当前帧包含拥有内存的 NV12 数据、尺寸、pitch、色彩与时间戳。后续 DMA-BUF
 路径将补充对象 fd、offset、modifier 和同步描述；显示端停止使用前不得回收解码
-buffer。桌面 VAAPI 已复用 FFmpeg 硬解，板端 MPP 待实现。
+buffer。桌面 VAAPI 已复用 FFmpeg 硬解，板端 MPP 的 CPU 中转路径已通过[实板回放](ZERO3E_VIDEO.md)。
 
 ## 参考
 

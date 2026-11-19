@@ -20,8 +20,7 @@ struct AccessUnit {
     bool discontinuity{};
 };
 bool is_random_access(std::span<const std::uint8_t> annexb);
-// First desktop path: owned, linear CPU NV12 after an explicit VAAPI download.
-// No AVFrame/VA object escapes the decoder. DRM copies into its own scanout slots.
+// Owned linear CPU NV12. DRM copies into its own scanout slots.
 struct Frame {
     int width{}, height{}, y_pitch{}, uv_pitch{};
     Color color;
@@ -30,10 +29,15 @@ struct Frame {
     void copy_to(std::byte *y_out, std::size_t y_stride, std::byte *uv_out, std::size_t uv_stride, int w,
                  int h) const;
 };
-class Decoder {
+class StreamDecoder {
   public:
-    virtual ~Decoder() = default;
+    virtual ~StreamDecoder() = default;
     virtual std::vector<std::shared_ptr<const Frame>> push(const AccessUnit &) = 0;
+    // Hardware may finish an AU even when no new packet arrives.
+    virtual std::vector<std::shared_ptr<const Frame>> poll() { return {}; }
+};
+class Decoder : public StreamDecoder {
+  public:
     virtual std::vector<std::shared_ptr<const Frame>> drain() = 0;
     virtual void reset() = 0;
 };

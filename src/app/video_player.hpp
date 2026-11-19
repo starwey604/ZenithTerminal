@@ -12,7 +12,7 @@ struct VideoSnapshot {
 // compressed reference frames are processed in order (or reset on transport gaps).
 class VideoPlayer {
   public:
-    VideoPlayer(std::string bind_address, unsigned port, std::string va_device);
+    VideoPlayer(std::string bind_address, unsigned port, std::unique_ptr<video::StreamDecoder> decoder);
     ~VideoPlayer();
     VideoSnapshot snapshot();
 
