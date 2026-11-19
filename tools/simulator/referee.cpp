@@ -1,4 +1,5 @@
 #include "referee.hpp"
+#include "../../src/app/yard_camera.hpp"
 #include <rm2027/api/messages.h>
 #include <algorithm>
 #include <iostream>
@@ -122,6 +123,8 @@ void Referee::publish(rm2027::Server& server, double now) {
     }
     if (now >= teams_at_) {
         teams_at_ = now + 1;
+        if (server.topicSubscriberCount("CustomByteBlock"))
+            send<rm2027::CustomByteBlock>(server, [](auto& m) { m.data = zenith::yard::tag; });
         send<rm2027::RobotStaticStatus>(server, [&](auto& m) {
             m.robot_id = 103; m.max_health = max_health(); m.max_heat = shooter_ == 1 ? 88 : 230; m.max_buffer_energy = 60;
             m.connection_state = 1; m.alive_state = dead_ ? 2 : 1;

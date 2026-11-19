@@ -1,4 +1,3 @@
-#include "desktop_receiver.hpp"
 #include "video_player.hpp"
 #include "../decoder/vaapi/vaapi.hpp"
 #include "sim_pilot.hpp"
@@ -28,11 +27,15 @@ End run_session(Preview& window, const ui::ConnectionSettings& config) {
     VideoPlayer player("0.0.0.0", config.video_port, video::make_vaapi_decoder("/dev/dri/renderD128"));
     std::unique_ptr<display::AtomicDisplay> display;
     std::shared_ptr<const video::Frame> shown;
-    ui::InfantryHud hud;
-    SimPilot pilot(hud, config, width, height, window.focused(),
+    const bool training = config.mode == ui::ConnectionMode::training;
+    const bool yard = training && config.server != "127.0.0.1";
+    ui::InfantryHud hud(yard ? ui::InfantryHud::Output::yard : ui::InfantryHud::Output::desktop);
+    std::optional<SimPilot> pilot;
+    if (config.mode != ui::ConnectionMode::video) pilot.emplace(hud, config, width, height, window.focused(),
+                   yard ? SimPilot::Mode::yard_camera : training ? SimPilot::Mode::desktop_training : SimPilot::Mode::read_only,
                    [&](bool relative) { window.set_relative(relative); });
     std::optional<core::InfantrySnapshot> drawn_state;
-    bool was_frozen = false;
+    bool first = true, was_frozen = false;
     auto drawn_view = ui::PilotView::offline;
     for (;;) {
         const auto revision = hud.revision();
@@ -41,18 +44,21 @@ End run_session(Preview& window, const ui::ConnectionSettings& config) {
         while (window.poll_event(event)) {
             if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F1)
                 return End::settings;
-            if (!pilot.handle(event)) return End::quit;
+            if (pilot ? !pilot->handle(event) : (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED ||
+                    (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE))) return End::quit;
             input_changed = true;
             if (event.type == SDL_EVENT_WINDOW_EXPOSED) window.redraw();
         }
         auto snapshot = player.snapshot();
         const auto& frame = snapshot.frame;
-        const auto state = pilot.flush();
+        const auto state = pilot ? std::optional{pilot->flush()} : std::nullopt;
         input_changed |= hud.revision() != revision;
-        const auto view = pilot.view();
+        const auto view = pilot ? pilot->view() : ui::PilotView::offline;
         if (!frame) {
-            if (input_changed || state != drawn_state || view != drawn_view) {
-                hud.draw(waiting.data(), width, height, width * 4, state, false, view, true);
+            if (first || input_changed || state != drawn_state || view != drawn_view) {
+                first = false;
+                if (state) hud.draw(waiting.data(), width, height, width * 4, *state, false, view, true);
+                else ui::draw_video_status(waiting.data(),width,height,width*4,ui::VideoStatus::waiting);
                 window.show(waiting.data(), width * 4);
                 drawn_state = state;
                 drawn_view = view;
@@ -67,7 +73,7 @@ End run_session(Preview& window, const ui::ConnectionSettings& config) {
             // Only reuse inherited mode state on the dedicated virtual card; master is still required.
             display = std::make_unique<display::AtomicDisplay>(virtual_card(), frame->width, frame->height, true, options);
             window.set_source_size(frame->width, frame->height);
-            pilot.set_video_size(frame->width, frame->height);
+            if (pilot) pilot->set_video_size(frame->width, frame->height);
         } else if (frame->color != shown->color) {
             throw std::runtime_error("video color metadata changed; restart the receiver for the new stream");
         }
@@ -80,7 +86,9 @@ End run_session(Preview& window, const ui::ConnectionSettings& config) {
         const auto& v = targets.video;
         frame->copy_to(v.pixels, v.pitch, v.pixels + v.uv_offset, v.pitch, v.width, v.height);
         const auto& overlay = targets.ui_argb;
-        hud.draw(overlay.pixels, overlay.width, overlay.height, overlay.pitch, state, frozen, view);
+        if (state) hud.draw(overlay.pixels, overlay.width, overlay.height, overlay.pitch, *state, frozen, view);
+        else ui::draw_video_status(overlay.pixels,overlay.width,overlay.height,overlay.pitch,
+                                   frozen ? ui::VideoStatus::held : ui::VideoStatus::live);
         const auto image = display->present(targets.slot);
         window.show(image.pixels, image.pitch);
         if (!shown) std::cout << "VIDEO LIVE " << image.width << 'x' << image.height << std::endl;
@@ -92,7 +100,7 @@ End run_session(Preview& window, const ui::ConnectionSettings& config) {
 }
 } // namespace
 
-int run_desktop_receiver() {
+int run_receiver() {
     Preview window(width, height);
     ui::ConnectionPage page;
     std::vector<uint32_t> pixels(width * height);
@@ -105,7 +113,7 @@ int run_desktop_receiver() {
         while (result == ui::ConnectionPage::Result::editing) {
             window.text_input(page.editing_text() && window.focused());
             if (redraw) {
-                page.draw(pixels.data(),width*4);
+                page.draw(pixels.data(),width,height,width*4);
                 window.show(pixels.data(),width*4);
                 redraw = false;
             }
@@ -119,8 +127,8 @@ int run_desktop_receiver() {
         window.text_input(false);
         if (result == ui::ConnectionPage::Result::quit) return 0;
         const auto& config = page.connection();
-        window.title("ZenithTerminal | " + config.server + ":" + std::to_string(config.mqtt_port)
-                     + " | ID " + std::to_string(config.robot_id) + (config.training() ? " | TRAINING" : " | READ ONLY"));
+        window.title(config.mode == ui::ConnectionMode::video ? "ZenithTerminal | UDP " + std::to_string(config.video_port) : "ZenithTerminal | " + config.server + ":" + std::to_string(config.mqtt_port)
+                     + " | ID " + std::to_string(config.robot_id) + (config.mode == ui::ConnectionMode::training ? " | TRAINING" : " | READ ONLY"));
         try {
             if (run_session(window,config) == End::quit) return 0;
             page.reopen();

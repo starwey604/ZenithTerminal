@@ -1,4 +1,5 @@
 #include "sim_pilot.hpp"
+#include "yard_camera.hpp"
 #include "rm2027_client_up.pb.h"
 #include <cmath>
 #include <iostream>
@@ -23,8 +24,8 @@ unsigned movement(SDL_Scancode code) {
 }
 } // namespace
 SimPilot::SimPilot(ui::InfantryHud& hud, const ui::ConnectionSettings& config, int width, int height,
-                   bool focused, std::function<void(bool)> relative_mouse)
-    : relative_mouse_(std::move(relative_mouse)), hud_(hud), sx_(ui::canvas_width / width),
+                   bool focused, Mode mode, std::function<void(bool)> relative_mouse)
+    : mode_(mode), relative_mouse_(std::move(relative_mouse)), hud_(hud), sx_(ui::canvas_width / width),
       sy_(ui::canvas_height / height), config_(config),
       mqtt_("tcp://" + config.server + ":" + std::to_string(config.mqtt_port), std::to_string(config.robot_id)),
       focused_(focused) {
@@ -40,6 +41,7 @@ void SimPilot::offline() {
     online_ = false;
     subscribing_.reset();
     telemetry_.disconnected();
+    yard_seen_ = {};
     armed_ = false;
     route();
     dirty_ = false;
@@ -56,6 +58,7 @@ void SimPilot::update_connection() {
                 if (!subscribing_) {
                     auto topics = mqtt::string_collection::create(std::vector<std::string>(
                         Telemetry::topics.begin(), Telemetry::topics.end()));
+                    if (mode_ == Mode::yard_camera) topics->push_back("CustomByteBlock");
                     subscribing_ = mqtt_.subscribe(topics, std::vector<int>(topics->size(), 1));
                 }
                 if (!subscribing_->try_wait()) return;
@@ -82,7 +85,7 @@ SimPilot::~SimPilot() {
             keys_ = 0;
             dx_ = dy_ = wheel_ = 0;
             left_ = right_ = middle_ = false;
-            if (config_.training()) publish();
+            if (driving_) publish(true);
             mqtt_.disconnect(1000)->wait_for(std::chrono::seconds(2));
         }
     } catch (const mqtt::exception& e) {
@@ -91,6 +94,7 @@ SimPilot::~SimPilot() {
 }
 bool SimPilot::panel() const { return hud_.stats_visible(stage_) || hud_.supply_visible(stage_); }
 ui::PilotView SimPilot::view() const {
+    if (mode_ == Mode::yard_camera && !camera_enabled()) return ui::PilotView::awaiting_yard;
     if (panel()) return ui::PilotView::panel;
     if (!online_) return ui::PilotView::offline;
     return driving_ ? ui::PilotView::driving : ui::PilotView::pointer;
@@ -102,24 +106,37 @@ core::InfantrySnapshot SimPilot::session_state(Telemetry::Clock::time_point now)
     return state;
 }
 bool SimPilot::controls_enabled() const {
-    return relative_mouse_ && config_.training() && telemetry_.matches_seat(config_.robot_id);
+    return mode_ == Mode::desktop_training && config_.server == "127.0.0.1" && telemetry_.matches_seat(config_.robot_id);
+}
+bool SimPilot::camera_enabled() const {
+    if (mode_ != Mode::yard_camera) return controls_enabled();
+    return online_ && telemetry_.matches_seat(config_.robot_id) &&
+           Telemetry::Clock::now() - yard_seen_ < std::chrono::seconds(3);
 }
 void SimPilot::send(const char* topic, const std::string& payload) {
     if (!online_ || !controls_enabled()) return;
     mqtt_.publish(topic, payload, 1, false);
 }
-void SimPilot::publish() {
+void SimPilot::publish(bool release) {
     rm_client_up::KeyboardMouseControl msg;
     msg.set_keyboard_value(keys_);
     const auto x = std::trunc(dx_), y = std::trunc(dy_);
     msg.set_mouse_x(static_cast<int>(x));
     msg.set_mouse_y(static_cast<int>(y));
-    msg.set_mouse_z(wheel_);
-    msg.set_left_button_down(left_);
-    msg.set_right_button_down(right_);
-    msg.set_mid_button_down(middle_);
+    if (mode_ != Mode::yard_camera) {
+        msg.set_mouse_z(wheel_);
+        msg.set_left_button_down(left_);
+        msg.set_right_button_down(right_);
+        msg.set_mid_button_down(middle_);
+    }
     try {
-        send("KeyboardMouseControl", msg.SerializeAsString());
+        if (mode_ == Mode::yard_camera) {
+            if (online_ && (release || camera_enabled())) {
+                rm_client_up::CustomControl camera;
+                camera.set_data(yard::tag + msg.SerializeAsString());
+                mqtt_.publish("CustomControl", camera.SerializeAsString(), 1, false);
+            }
+        } else send("KeyboardMouseControl", msg.SerializeAsString());
     } catch (const mqtt::exception&) {
         offline();
         return;
@@ -134,10 +151,15 @@ core::InfantrySnapshot SimPilot::flush() {
     const auto now = Telemetry::Clock::now();
     mqtt::const_message_ptr message;
     while (mqtt_.try_consume_message(&message)) {
-        if (message && online_) telemetry_.receive(message->get_topic(), message->get_payload_str(), now);
+        if (!message || !online_) continue;
+        if (mode_ == Mode::yard_camera && message->get_topic() == "CustomByteBlock") {
+            rm_client_down::CustomByteBlock block;
+            if (!message->is_retained() && block.ParseFromString(message->get_payload_str()) && block.data() == yard::tag)
+                yard_seen_ = now;
+        } else telemetry_.receive(message->get_topic(), message->get_payload_str(), now);
     }
     auto state = session_state(now);
-    if (state.read_only && armed_) { armed_ = false; route(); }
+    if (!camera_enabled() && armed_) { armed_ = false; route(); }
     hud_.observe(state, now);
     if (state.respawning || state.alive == 2) {
         defeated_ = true;
@@ -164,7 +186,7 @@ void SimPilot::route() {
     dx_ = dy_ = wheel_ = 0;
     left_ = right_ = middle_ = false;
     if (relative_mouse_) relative_mouse_(next);
-    if (online_) publish();
+    if (online_) publish(!next);
     hud_.leave();
 }
 bool SimPilot::handle(const SDL_Event& e) {
@@ -218,6 +240,7 @@ bool SimPilot::handle(const SDL_Event& e) {
         } else
             hud_.move(e.motion.x * sx_, e.motion.y * sy_);
     } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        if (driving_ && mode_ == Mode::yard_camera) return true; // Click captures the view, not a camera command.
         if (driving_) {
             bool* button = e.button.button == SDL_BUTTON_LEFT     ? &left_
                            : e.button.button == SDL_BUTTON_RIGHT  ? &right_
@@ -232,7 +255,7 @@ bool SimPilot::handle(const SDL_Event& e) {
             hud_.move(x, y);
             const auto now = Telemetry::Clock::now();
             const auto state = session_state(now);
-            if (!state.read_only && online_ && has_video_ && !defeated_ && stage_ == Stage::live && !armed_ && !panel() && e.button.down && hud_.over_video())
+            if (camera_enabled() && online_ && has_video_ && !defeated_ && stage_ == Stage::live && !armed_ && !panel() && e.button.down && hud_.over_video())
                 armed_ = true;
             else {
                 if (stage_ != state.stage) return true;

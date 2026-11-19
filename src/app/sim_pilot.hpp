@@ -9,8 +9,9 @@
 namespace zenith {
 class SimPilot {
   public:
+    enum class Mode { read_only, desktop_training, yard_camera };
     SimPilot(ui::InfantryHud& hud, const ui::ConnectionSettings& config, int width, int height,
-             bool focused, std::function<void(bool)> relative_mouse = {});
+             bool focused, Mode mode, std::function<void(bool)> relative_mouse = {});
     ~SimPilot();
     bool handle(const SDL_Event&); // false: close client
     core::InfantrySnapshot flush();
@@ -18,7 +19,9 @@ class SimPilot {
     ui::PilotView view() const;
 
   private:
-    // Only a desktop training window supplies capture; the board HUD is read-only.
+    Mode mode_;
+    Telemetry::Clock::time_point yard_seen_{};
+    bool camera_enabled() const;
     std::function<void(bool)> relative_mouse_;
     ui::InfantryHud& hud_;
     Telemetry telemetry_;
@@ -42,6 +45,6 @@ class SimPilot {
     int wheel_ = 0;
     bool panel() const;
     void route();
-    void publish();
+    void publish(bool release = false);
 };
 } // namespace zenith

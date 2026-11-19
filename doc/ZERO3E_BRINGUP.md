@@ -113,7 +113,7 @@ ssh root@192.168.77.3
 不要把该镜像接入公共或不受信任的网络。串口仍保留厂商的直接 root 恢复 shell。
 
 每版固件上板后，先验串口、SD 启动和直连 SSH，再部署程序运行
-`ZenithTerminal --self-check`。显示用 DRM 探测和实际出图验收，MPP 用短片实际解码；
+`zenith_self_check`。显示用 DRM 探测和实际出图验收，MPP 用短片实际解码；
 键鼠通过 USB Hub 插拔并检查输入事件，recovery 检查启动和维护介质识别。
 
 补丁维护、应用、导出及冲突处理见 [SDK 补丁说明](../patches/radxa-zero3e/README.md)。

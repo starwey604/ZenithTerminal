@@ -9,10 +9,7 @@ add_custom_command(OUTPUT "${_glyphs}"
     COMMAND "${Python3_EXECUTABLE}" "${_font_gen}" "${_font}" "${_glyphs}" "${_hud}" "${_setup}" "${CMAKE_CURRENT_SOURCE_DIR}/video_status.cpp"
     DEPENDS "${_font_gen}" "${_font}" "${_hud}" "${_setup}" "${CMAKE_CURRENT_SOURCE_DIR}/video_status.cpp"
     VERBATIM)
-add_library(zenith_ui STATIC ui.cpp video_status.cpp "${_hud}" "${_glyphs}")
-if(ZT_ENABLE_PREVIEW)
-    target_sources(zenith_ui PRIVATE "${_setup}")
-endif()
+add_library(zenith_ui STATIC ui.cpp video_status.cpp "${_hud}" "${_setup}" "${_glyphs}")
 target_include_directories(zenith_ui PUBLIC include)
 target_include_directories(zenith_ui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(zenith_ui PUBLIC zenith_core PRIVATE SDL3::SDL3-static)

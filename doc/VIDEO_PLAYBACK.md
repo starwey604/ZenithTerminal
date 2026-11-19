@@ -29,7 +29,7 @@ Radeon 890M 的 `/dev/dri/renderD128`。不静默回退软件解码；
 按 [VKMS 设备交接指南](VKMS_PREVIEW.md)释放虚拟卡，然后分别运行：
 
 ```bash
-# 终端一：启动后填 127.0.0.1，点「进入训练」，开始监听 UDP 3334
+# 终端一：启动后选「仅看图传」，点「开始接收」，开始监听 UDP 3334
 ./build/native/bin/ZenithTerminal
 
 # 终端二：将录像发往本机 UDP 3334

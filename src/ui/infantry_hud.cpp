@@ -223,7 +223,7 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
     auto number = [](int value) { return value < 0 ? std::string("--") : std::to_string(value); };
     if (waiting_video) p.fill({0,0,design_width,design_height}, navy);
     p.outline(top, navy);
-    p.text(60,48,!referee ? "ZENITH / RMUL 27" : output_ == Output::board ? "ZERO 3E / HDMI" : "F1  连接设置",2,muted);
+    p.text(60,48,!referee ? "ZENITH / RMUL 27" : output_ == Output::yard ? "模拟器训练 / F1 设置" : output_ == Output::board ? "ZERO 3E / F1 设置" : "F1  连接设置",2,muted);
     const bool mismatch = referee && s.robot_id >= 0 && s.selected_id > 0 && s.robot_id != s.selected_id;
     if (mismatch) p.text(60,89,"席位 " + number(s.selected_id) + " / 回报 " + number(s.robot_id),2,amber);
     else p.text(60,83,referee ? number(s.robot_id < 0 ? s.selected_id : s.robot_id) + "  步兵" : "03  步兵",3);
@@ -271,7 +271,7 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
     p.fill({1205,959,2,66},edge);
     if (s.stage == Stage::live) {
         p.text(1240,referee ? 962 : 981,"按住 Tab  查看队伍血量",2,stats_visible(s.stage) ? mint : muted);
-        if (referee) p.text(1240,1000,s.read_only ? "只读连接" : pilot == PilotView::driving ? "WASD / 鼠标转向" :
+        if (referee) p.text(1240,1000,pilot == PilotView::awaiting_yard ? "等待训练场连接" : s.read_only && output_ != Output::yard ? "只读连接" : pilot == PilotView::driving ? "WASD / 鼠标转向" :
                    pilot == PilotView::offline ? "控制未连接" : pilot == PilotView::panel ? "面板操作" :
                    s.respawning || s.alive == 2 ? "驾驶已释放" : waiting_video ? "等待图传" : "点击画面开始驾驶",2,muted);
         button(supply,Target::supply,referee ? "B  查看补给" : "查看补给",supply_visible(s.stage));

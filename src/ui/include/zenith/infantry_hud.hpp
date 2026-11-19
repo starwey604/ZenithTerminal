@@ -3,14 +3,14 @@
 #include <zenith/infantry.hpp>
 
 namespace zenith::ui {
-enum class PilotView { practice, offline, pointer, driving, panel };
+enum class PilotView { practice, offline, pointer, driving, panel, awaiting_yard };
 struct MatchCommand {
     enum Kind { none, select, exchange } kind{none};
     int chassis{}, shooter{}, quantity{};
 };
 class InfantryHud {
 public:
-    enum class Output { desktop, board };
+    enum class Output { desktop, board, yard };
     explicit InfantryHud(Output output = Output::desktop) : output_(output) {}
     // Pointer positions are in the shared 1280 × 720 input canvas coordinates.
     void move(float x, float y);

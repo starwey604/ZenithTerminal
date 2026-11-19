@@ -20,8 +20,8 @@ SDL 仅为 preview 开启 Wayland/X11 和 OpenGL；没有开启 SDL KMSDRM 或 V
 `zenith_ui` 仍只使用软件 renderer 画到显示模块提供的内存，不创建窗口。
 
 正式应用 CMake target 为 `zenith_terminal`；输出仍叫 `ZenithTerminal`，
-桌面 `native` 预设默认启用 DRM、SDL 预览与 VAAPI，无参数运行打开连接设置；填 127.0.0.1 并点「进入训练」后才开始监听 UDP 3334。
-离线自检请显式使用 `--self-check`。
+桌面 `native` 预设默认启用 DRM、SDL 预览与 VAAPI，无参数运行打开连接设置；选择模式并确认连接后才开始监听 UDP 3334。
+离线自检单独运行 `zenith_self_check`。
 
 ## 2. 将 VKMS 从桌面暂时释放
 
@@ -90,15 +90,7 @@ kscreen-doctor output.Virtual-1.position.2720,0
 
 ## 5. RK3566 保持同一套显示代码
 
-```bash
-cmake --preset rk3566-clang -DZT_ENABLE_DRM=ON -DZT_ENABLE_PREVIEW=OFF
-cmake --build --preset rk3566-clang
-SDK_HOST=/home/ww/codings/sdks/radxa-rk356x-linux6.1-rkr4/buildroot/output/rockchip_rk3566/host
-python3 tools/check-rk-elf.py build/rk3566-clang/bin/ZenithTerminal --sdk-root "$SDK_HOST"
-```
-
-板端构建同一份 DRM atomic、缓冲管理、SDL 离屏 UI 和应用代码；不构建桌面
-preview，也不链接 X11。构建已启用 SDL 的 libudev 支持；板端 MPP 尚未实现。
+板端使用同一份 DRM atomic 和离屏 UI；MPP 负责硬解，不链接桌面窗口系统。交叉构建与部署见[Zero 3E 实板指南](ZERO3E_VIDEO.md#构建与单独部署)。
 
 ## 实现位置与验收
 

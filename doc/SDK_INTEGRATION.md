@@ -1,6 +1,6 @@
 # 构建本机与 RK3566 示例
 
-同一份 `main.cpp` 验证线程与时钟、protobuf 序列化往返（含 proto3 optional）、
+独立程序 `zenith_self_check` 验证线程与时钟、protobuf 序列化往返（含 proto3 optional）、
 SDL3 ARGB 离屏绘图，以及无需连接 broker 的 Paho MQTT C/C++ 客户端创建。
 本机和 RK3566 使用独立的依赖产物；本机不需要 RK SDK 或 DRM 设备。
 
@@ -17,7 +17,7 @@ git submodule update --init --recursive
 cmake --preset native -B build/native-smoke -DZT_ENABLE_DRM=OFF -DZT_ENABLE_PREVIEW=OFF -DZT_VIDEO_BACKEND=none
 cmake --build build/native-smoke
 ctest --test-dir build/native-smoke --output-on-failure
-./build/native-smoke/bin/ZenithTerminal --self-check
+./build/native-smoke/bin/zenith_self_check
 ```
 
 成功时输出 `SELF-CHECK PASS`。程序不打开窗口、不连接 broker、不访问 DRM。
@@ -69,7 +69,7 @@ cd /home/ww/codings/ZenithTerminal
 SDK_HOST=/home/ww/codings/sdks/radxa-rk356x-linux6.1-rkr4/buildroot/output/rockchip_rk3566/host
 cmake --preset rk3566-clang -DZT_RK_SDK_ROOT="$SDK_HOST"
 cmake --build --preset rk3566-clang
-python3 tools/check-rk-elf.py build/rk3566-clang/bin/ZenithTerminal \
+python3 tools/check-rk-elf.py build/rk3566-clang/bin/zenith_self_check \
   --sdk-root "$SDK_HOST"
 ```
 
@@ -81,8 +81,8 @@ libgcc 和 libstdc++；CPU 参数为 `-march=armv8-a -mtune=cortex-a55`。
 不使用 `-march=native`，也不为这一步重建 libc++。
 
 检查脚本验证 AArch64 ELF、目标加载器、SDK 依赖库和逐库符号版本要求，
-并拒绝 RPATH/RUNPATH。交叉程序不注册为宿主机 CTest；板到货后再执行
-`ZenithTerminal --self-check`。ELF 检查不替代真实板端运行。
+并拒绝 RPATH/RUNPATH。交叉程序不注册为宿主机 CTest；板上执行
+`zenith_self_check`。ELF 检查不替代真实板端运行。
 
 ## 在本机模拟运行 ARM 产物
 
@@ -93,7 +93,7 @@ Ubuntu 容器已安装 `qemu-user`。在新容器中可用
 SDK_HOST=/home/ww/codings/sdks/radxa-rk356x-linux6.1-rkr4/buildroot/output/rockchip_rk3566/host
 distrobox enter --name zt-sdk-ubuntu2204 --no-tty -- \
   qemu-aarch64 -L "$SDK_HOST/aarch64-buildroot-linux-gnu/sysroot" \
-  /home/ww/codings/ZenithTerminal/build/rk3566-clang/bin/ZenithTerminal --self-check
+  /home/ww/codings/ZenithTerminal/build/rk3566-clang/bin/zenith_self_check
 ```
 
 这验证 AArch64 程序与目标运行库的用户态配合，不模拟 MPP、DRM 或实际板端性能。
@@ -106,8 +106,8 @@ distrobox enter --name zt-sdk-ubuntu2204 --no-tty -- \
 - `deps/`：各依赖的独立构建目录。
 - `staging/`：对应目标架构的 protobuf、Paho C/C++、SDL3 安装前缀。
 - `app/`：独立应用 CMake 构建，含 `compile_commands.json`。
-- `bin/ZenithTerminal`：示例程序。
-- `install/bin/ZenithTerminal`：安装产物。
+- `bin/zenith_self_check`：无窗口自检；桌面预览或 MPP 配置还会构建 `bin/ZenithTerminal` 图形客户端。
+- `install/bin/`：对应的安装产物。
 
 顶层 superbuild 依次完成 host protoc、目标 protobuf、Paho C、Paho C++、SDL3
 和应用配置。host protoc 与目标 protobuf 固定同一版本，生成代码时显式使用

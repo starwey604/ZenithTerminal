@@ -39,24 +39,27 @@ add_custom_command(
             --cpp_out=${_generated} "${CMAKE_CURRENT_SOURCE_DIR}/proto/smoke.proto"
     DEPENDS proto/smoke.proto "${ZT_HOST_PROTOC}"
     VERBATIM)
-add_executable(zenith_terminal main.cpp "${_generated}/smoke.pb.cc")
-set_target_properties(zenith_terminal PROPERTIES OUTPUT_NAME ZenithTerminal)
-# When the binary lives in the build root, its filename already provides the
-# Ninja compatibility entry. A same-name phony target would collide with it.
-if(ZT_OUTPUT_DIR)
-    add_custom_target(ZenithTerminal DEPENDS zenith_terminal)
-endif()
-target_include_directories(zenith_terminal PRIVATE "${_generated}")
-target_link_libraries(zenith_terminal PRIVATE Threads::Threads protobuf::libprotobuf
+add_executable(zenith_self_check tests/platform_smoke.cpp "${_generated}/smoke.pb.cc")
+target_include_directories(zenith_self_check PRIVATE "${_generated}")
+target_link_libraries(zenith_self_check PRIVATE Threads::Threads protobuf::libprotobuf
     PahoMqttCpp::paho-mqttpp3 SDL3::SDL3-static)
-target_compile_definitions(zenith_terminal PRIVATE ZT_PLATFORM="${ZT_PLATFORM}")
+target_compile_definitions(zenith_self_check PRIVATE ZT_PLATFORM="${ZT_PLATFORM}")
 if(ZT_OUTPUT_DIR)
-    set_target_properties(zenith_terminal PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ZT_OUTPUT_DIR}")
+    set_target_properties(zenith_self_check PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ZT_OUTPUT_DIR}")
 endif()
-install(TARGETS zenith_terminal RUNTIME DESTINATION bin)
+install(TARGETS zenith_self_check RUNTIME DESTINATION bin)
+if(ZT_VIDEO_BACKEND STREQUAL "mpp" OR (ZT_ENABLE_PREVIEW AND ZT_VIDEO_BACKEND STREQUAL "vaapi"))
+    add_executable(zenith_terminal main.cpp)
+    set_target_properties(zenith_terminal PROPERTIES OUTPUT_NAME ZenithTerminal)
+    if(ZT_OUTPUT_DIR)
+        add_custom_target(ZenithTerminal DEPENDS zenith_terminal)
+        set_target_properties(zenith_terminal PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ZT_OUTPUT_DIR}")
+    endif()
+    install(TARGETS zenith_terminal RUNTIME DESTINATION bin)
+endif()
 include(CTest)
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
-    add_test(NAME platform-smoke COMMAND zenith_terminal --self-check)
+    add_test(NAME platform-smoke COMMAND zenith_self_check)
     set_tests_properties(platform-smoke PROPERTIES TIMEOUT 15 PASS_REGULAR_EXPRESSION "SELF-CHECK PASS")
 endif()
 
@@ -113,7 +116,6 @@ if(ZT_ENABLE_PREVIEW AND ZT_VIDEO_BACKEND STREQUAL "vaapi")
         target_link_libraries(telemetry_tests PRIVATE zenith_telemetry)
         add_test(NAME telemetry-unit COMMAND telemetry_tests)
     endif()
-    target_compile_definitions(zenith_terminal PRIVATE ZT_DESKTOP_RECEIVER=1)
     target_link_libraries(zenith_terminal PRIVATE zenith_pilot zenith_decoder_vaapi zenith_backend
         zenith_display_drm zenith_preview zenith_ui)
 endif()

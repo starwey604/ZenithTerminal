@@ -1,4 +1,6 @@
 #include "scene.hpp"
+#include "../../src/app/yard_camera.hpp"
+#include "rm2027_client_up.pb.h"
 #include "referee.hpp"
 #include <future>
 #include <rm2027/api/messages.h>
@@ -108,6 +110,17 @@ int run(int argc, char** argv) {
     rm2027::Server server(
         {.host = mqtt_bind, .port = static_cast<uint16_t>(control_port), .logMessages = false});
     server.on<rm2027::KeyboardMouseControl>([&](auto message) { controls.receive(*message); });
+    server.on<rm2027::CustomControl>([&](auto message) {
+        std::string_view data = message->data;
+        if (!data.starts_with(zenith::yard::tag)) return;
+        data.remove_prefix(sizeof(zenith::yard::tag) - 1);
+        rm_client_up::KeyboardMouseControl camera;
+        if (!camera.ParseFromArray(data.data(), static_cast<int>(data.size()))) return;
+        rm2027::KeyboardMouseControl motion;
+        motion.keyboard_value = camera.keyboard_value() & 15;
+        motion.mouse_x = camera.mouse_x(); motion.mouse_y = camera.mouse_y();
+        controls.receive(motion);
+    });
     server.on<rm2027::RobotPerformanceSelectionCommand>([&](auto m) {
         std::lock_guard lock(request_mutex);
         requests.push_back({Request::select,m->chassis,m->shooter});

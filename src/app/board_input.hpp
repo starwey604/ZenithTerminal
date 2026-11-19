@@ -11,10 +11,12 @@ public:
     ~BoardInput();
     BoardInput(const BoardInput&) = delete;
     bool poll(const std::function<void(const SDL_Event&)>& dispatch);
+    void capture(bool on) { captured_ = on; visible_ = !on; }
     void draw_cursor(void* pixels, unsigned pitch) const;
 private:
     std::vector<int> fds_;
     int width_, height_, x_, y_;
-    bool visible_{};
+    SDL_Keymod mods_{};
+    bool visible_{}, captured_{};
 };
 }
