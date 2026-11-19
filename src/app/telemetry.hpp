@@ -12,9 +12,15 @@ class Telemetry {
 public:
     using Clock = std::chrono::steady_clock;
     static constexpr std::array topics{"GameStatus", "GlobalUnitStatus", "RobotStaticStatus",
-                                       "RobotDynamicStatus", "GlobalLogisticsStatus"};
+                                       "RobotDynamicStatus", "GlobalLogisticsStatus",
+                                       "RobotPerformanceSelectionSync", "RobotRespawnStatus", "Buff"};
     void receive(const std::string& topic, const std::string& payload, Clock::time_point now);
-    void disconnected() { last_.fill({}); stale_session_ = received_; }
+    void disconnected() {
+        last_.fill({});
+        stale_session_ = received_;
+        pending_life_ = false;
+        revived_ = {};
+    }
     core::InfantrySnapshot snapshot(Clock::time_point now) const;
 private:
     std::array<Clock::time_point, topics.size()> last_{};
@@ -23,6 +29,11 @@ private:
     rm_client_down::RobotStaticStatus robot_;
     rm_client_down::RobotDynamicStatus dynamic_;
     rm_client_down::GlobalLogisticsStatus logistics_;
+    rm_client_down::RobotPerformanceSelectionSync selection_;
+    rm_client_down::RobotRespawnStatus respawn_;
+    rm_client_down::Buff exchange_;
+    bool pending_life_{};
+    Clock::time_point revived_{};
     bool received_{}, stale_session_{};
 };
 }

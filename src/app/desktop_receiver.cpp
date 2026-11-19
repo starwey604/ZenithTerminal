@@ -34,6 +34,7 @@ int run_desktop_receiver() {
     bool was_frozen = false;
     auto drawn_view = ui::PilotView::offline;
     for (;;) {
+        const auto revision = hud.revision();
         bool input_changed = false;
         SDL_Event event;
         while (window.poll_event(event)) {
@@ -44,6 +45,7 @@ int run_desktop_receiver() {
         auto snapshot = player.snapshot();
         const auto& frame = snapshot.frame;
         const auto state = pilot.flush();
+        input_changed |= hud.revision() != revision;
         const auto view = pilot.view();
         if (!frame) {
             if (input_changed || state != drawn_state || view != drawn_view) {

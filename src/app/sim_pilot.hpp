@@ -20,7 +20,7 @@ class SimPilot {
     ui::InfantryHud& hud_;
     Telemetry telemetry_;
     core::Stage stage_{core::Stage::unknown};
-    bool has_video_{};
+    bool has_video_{}, defeated_{};
     float sx_, sy_;
     mqtt::async_client mqtt_{"tcp://127.0.0.1:3333", "103"};
     mqtt::token_ptr connecting_, subscribing_;

@@ -121,6 +121,12 @@ core::InfantrySnapshot SimPilot::flush() {
         if (message && online_) telemetry_.receive(message->get_topic(), message->get_payload_str(), now);
     }
     auto state = telemetry_.snapshot(now);
+    hud_.observe(state, now);
+    if (state.respawning || state.alive == 2) {
+        defeated_ = true;
+        armed_ = false;
+        route();
+    } else if (state.alive == 1 || state.stage != Stage::live) defeated_ = false;
     if (state.stage != stage_) {
         hud_.cancel();
         hud_.escape(stage_);
@@ -207,10 +213,29 @@ bool SimPilot::handle(const SDL_Event& e) {
         } else if (e.button.button == SDL_BUTTON_LEFT) {
             const float x = e.button.x * sx_, y = e.button.y * sy_;
             hud_.move(x, y);
-            if (online_ && has_video_ && stage_ == Stage::live && !armed_ && !panel() && e.button.down && hud_.over_video())
+            if (online_ && has_video_ && !defeated_ && stage_ == Stage::live && !armed_ && !panel() && e.button.down && hud_.over_video())
                 armed_ = true;
-            else
-                hud_.mouse_panel(e.button.down, stage_);
+            else {
+                const auto now = Telemetry::Clock::now();
+                const auto state = telemetry_.snapshot(now);
+                if (stage_ != state.stage) return true;
+                const auto cmd = hud_.match_mouse(e.button.down, state, now);
+                if (online_) {
+                    try {
+                        if (cmd.kind == ui::MatchCommand::select) {
+                            rm_client_up::RobotPerformanceSelectionCommand msg;
+                            msg.set_chassis(cmd.chassis);
+                            msg.set_shooter(cmd.shooter);
+                            mqtt_.publish("RobotPerformanceSelectionCommand", msg.SerializeAsString(), 1, false);
+                        } else if (cmd.kind == ui::MatchCommand::exchange) {
+                            rm_client_up::CommonCommand msg;
+                            msg.set_cmd_type(1); // RMUL supply-zone exchange, not remote replenishment.
+                            msg.set_param(cmd.quantity);
+                            mqtt_.publish("CommonCommand", msg.SerializeAsString(), 1, false);
+                        }
+                    } catch (const mqtt::exception&) { offline(); }
+                }
+            }
         }
     } else if (e.type == SDL_EVENT_MOUSE_WHEEL && driving_) {
         wheel_ += e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.integer_y : e.wheel.integer_y;

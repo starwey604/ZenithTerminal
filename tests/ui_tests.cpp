@@ -140,6 +140,46 @@ void check_infantry_hud() {
            "HUD settlement");
     expect(!hud.escape(Stage::settlement), "HUD settlement has no menu");
 }
+void check_match_operations() {
+    using namespace zenith;
+    using namespace std::chrono_literals;
+    auto check = [](bool ok, const char* why) { if (!ok) throw std::runtime_error(why); };
+    ui::InfantryHud hud;
+    core::InfantrySnapshot s;
+    s.current_round = 2;
+    s.confirmed_chassis = s.confirmed_shooter = 1;
+    s.telemetry = core::TelemetryStatus::fresh;
+    auto t = ui::InfantryHud::Time{} + 1s;
+    auto click = [&](int x, int y) {
+        hud.move(x,y);
+        check(hud.match_mouse(true,s,t).kind == ui::MatchCommand::none, "no submission on press");
+        return hud.match_mouse(false,s,t);
+    };
+    hud.observe(s,t);
+    click(755,267); click(755,370);
+    auto loadout = click(640,477);
+    check(loadout.kind == ui::MatchCommand::select && loadout.chassis == 2 && loadout.shooter == 2,
+          "submit draft, not old referee loadout");
+    check(click(640,477).kind == ui::MatchCommand::none, "no concurrent loadout request");
+    s.confirmed_chassis = s.confirmed_shooter = 2; hud.observe(s,t);
+    s.stage = core::Stage::live; s.alive = 1; s.gold = 40; s.ammo = 160; hud.observe(s,t);
+    hud.toggle_supply(); click(1070,511);
+    check(click(1000,575).kind == ui::MatchCommand::none, "outside supply zone");
+    s.supply_available = true;
+    click(1180,511);
+    check(click(1000,575).kind == ui::MatchCommand::none, "not enough coins");
+    click(1070,511);
+    s.telemetry = core::TelemetryStatus::stale;
+    check(click(1000,575).kind == ui::MatchCommand::none, "stale eligibility");
+    s.telemetry = core::TelemetryStatus::fresh;
+    auto buy = click(1000,575);
+    check(buy.kind == ui::MatchCommand::exchange && buy.quantity == 30, "send selected quantity");
+    s.ammo += 30; hud.observe(s,t);
+    check(click(1000,575).kind == ui::MatchCommand::none, "do not finish with only one changed counter");
+    s.gold -= 30; hud.observe(s,t);
+    click(966,511);
+    check(click(1000,575).quantity == 10, "authoritative balance and ammo read back");
+}
 } // namespace
 void ui_tests() {
     for (auto [width, height] : {std::pair{1280,720}, std::pair{1920,1080}}) {
@@ -148,4 +188,5 @@ void ui_tests() {
     }
     check_input_button();
     check_infantry_hud();
+    check_match_operations();
 }

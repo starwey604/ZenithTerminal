@@ -94,10 +94,21 @@ int run(int argc, char** argv) {
             throw std::runtime_error("unknown argument: " + std::string(arg));
     }
 
+    struct Request { enum Kind { select, exchange } kind; unsigned a, b; };
+    std::vector<Request> requests;
+    std::mutex request_mutex;
     Controls controls;
     rm2027::Server server(
         {.host = "127.0.0.1", .port = static_cast<uint16_t>(control_port), .logMessages = false});
     server.on<rm2027::KeyboardMouseControl>([&](auto message) { controls.receive(*message); });
+    server.on<rm2027::RobotPerformanceSelectionCommand>([&](auto m) {
+        std::lock_guard lock(request_mutex);
+        requests.push_back({Request::select,m->chassis,m->shooter});
+    });
+    server.on<rm2027::CommonCommand>([&](auto m) {
+        std::lock_guard lock(request_mutex);
+        requests.push_back({Request::exchange,m->cmd_type,m->param});
+    });
     server.onClientDisconnected([&](const auto&) { controls.release(); });
     std::string error;
     if (!server.start(&error))
@@ -116,7 +127,7 @@ int run(int argc, char** argv) {
         throw std::runtime_error(error);
 
     SetTraceLogLevel(LOG_WARNING);
-    InitWindow(view_w, view_h + 82, "Zenith Simulator | Camera monitor");
+    InitWindow(view_w, view_h + 112, "Zenith Simulator | Camera monitor");
     if (!IsWindowReady())
         throw std::runtime_error("cannot open desktop window");
     struct WindowGuard {
@@ -146,6 +157,20 @@ int run(int argc, char** argv) {
     while (!stopping && !WindowShouldClose() && (!frames || sent < static_cast<unsigned>(frames))) {
         const double now = GetTime();
         referee.tick(now);
+        std::vector<Request> pending;
+        {
+            std::lock_guard lock(request_mutex);
+            pending.swap(requests);
+        }
+        for (const auto& req : pending) {
+            if (!mqtt) break;
+            if (req.kind == Request::select) referee.select(req.a,req.b,now);
+            else referee.redeem(req.a,req.b);
+        }
+        if (IsKeyPressed(KEY_F2)) referee.operations(now);
+        if (IsKeyPressed(KEY_L)) referee.change_readback();
+        if (IsKeyPressed(KEY_G)) referee.toggle_supply();
+        if (IsKeyPressed(KEY_K)) referee.defeat();
         if (IsKeyPressed(KEY_N)) referee.advance(now);
         if (IsKeyPressed(KEY_P)) referee.pause(now);
         if (IsKeyPressed(KEY_V)) video = !video;
@@ -181,6 +206,9 @@ int run(int argc, char** argv) {
         DrawText(TextFormat("N  Next phase     P  Pause/resume     M  MQTT: %s     V  Video: %s     /     %d FPS",
                             mqtt ? "ON" : "OFF", video ? "ON" : "OFF", GetFPS()),
                  16, view_h + 46, 18, {151, 202, 188, 255});
+        DrawText(TextFormat("F2  Operations drill     L  Override: %s     G  Supply zone: %s     K  Respawn drill",
+                            referee.override_selection() ? "ON" : "OFF", referee.in_supply() ? "IN" : "OUT"),
+                 16, view_h + 78, 18, {151, 202, 188, 255});
         EndDrawing();
     }
     if (!tx.flush(&error))

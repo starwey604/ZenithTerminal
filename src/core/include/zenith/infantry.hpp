@@ -23,6 +23,9 @@ struct InfantrySnapshot {
     // Referee fields are unknown until their topic arrives; zero is a valid reading.
     int robot_id{-1}, current_round{-1}, total_rounds{-1}, result{-1}, reason{-1};
     bool paused{};
+    int confirmed_chassis{-1}, confirmed_shooter{-1};
+    int alive{-1}, respawn_progress{-1}, respawn_total{-1};
+    bool respawning{}, just_respawned{};
     TelemetryStatus telemetry{TelemetryStatus::waiting};
     bool operator==(const InfantrySnapshot&) const = default;
 };

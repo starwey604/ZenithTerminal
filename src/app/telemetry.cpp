@@ -13,11 +13,37 @@ void Telemetry::receive(const std::string& topic, const std::string& payload, Cl
             received_ = true;
         }
     };
-    if (topic == topics[0]) read(game_, 0);
+    if (topic == topics[0]) {
+        const auto old_stage = game_.current_stage(), old_round = game_.current_round();
+        read(game_, 0);
+        if (old_round != game_.current_round() || old_stage != game_.current_stage()) {
+            pending_life_ = false;
+            revived_ = {};
+            last_[6] = last_[7] = {};
+        }
+    }
     else if (topic == topics[1]) read(teams_, 1);
     else if (topic == topics[2]) read(robot_, 2);
     else if (topic == topics[3]) read(dynamic_, 3);
     else if (topic == topics[4]) read(logistics_, 4);
+    else if (topic == topics[5]) read(selection_, 5);
+    else if (topic == topics[6]) read(respawn_, 6);
+    else if (topic == topics[7]) {
+        rm_client_down::Buff buff;
+        if (buff.ParseFromString(payload) && buff.buff_type() == 6 && buff.has_robot_id() &&
+            buff.robot_id() == robot_.robot_id()) {
+            exchange_ = std::move(buff);
+            last_[7] = now;
+        }
+    }
+    if (game_.current_stage() == 4 && last_[6] != Clock::time_point{} && now - last_[6] < std::chrono::seconds(3)) {
+        if (respawn_.is_pending_respawn()) pending_life_ = true;
+        else if (pending_life_ && respawn_.has_is_pending_respawn() && robot_.alive_state() == 1 &&
+                 last_[2] != Clock::time_point{} && now - last_[2] < std::chrono::seconds(3)) {
+            revived_ = now;
+            pending_life_ = false;
+        }
+    }
 }
 
 core::InfantrySnapshot Telemetry::snapshot(Clock::time_point now) const {
@@ -46,8 +72,23 @@ core::InfantrySnapshot Telemetry::snapshot(Clock::time_point now) const {
     s.energy = READING(dynamic_, current_buffer_energy);
     s.ammo = READING(dynamic_, remaining_ammo);
     s.gold = READING(logistics_, remaining_economy);
-    s.supply_available = dynamic_.can_remote_ammo();
-    s.supply_known = dynamic_.has_can_remote_ammo();
+    auto fresh = [&](size_t index) {
+        return last_[index] != Clock::time_point{} && now - last_[index] <= 3s;
+    };
+    s.supply_known = fresh(7) && exchange_.robot_id() == robot_.robot_id() && exchange_.has_buff_left_time();
+    s.supply_available = s.supply_known && exchange_.buff_left_time() > 0;
+    if (fresh(5)) {
+        s.confirmed_chassis = READING(selection_, chassis);
+        s.confirmed_shooter = READING(selection_, shooter);
+    }
+    if (fresh(2)) s.alive = READING(robot_, alive_state);
+    s.respawning = fresh(6) && respawn_.is_pending_respawn();
+    if (s.respawning) {
+        s.respawn_progress = READING(respawn_, current_respawn_progress);
+        s.respawn_total = READING(respawn_, total_respawn_progress);
+    }
+    // A brief rules hint after the observed transition, not a derived weakness flag.
+    s.just_respawned = revived_ != Clock::time_point{} && now - revived_ < 5s && s.alive == 1 && !s.respawning;
     s.red_control = s.blue_control = -1;
     s.red_health.fill(-1);
     s.blue_health.fill(-1);
