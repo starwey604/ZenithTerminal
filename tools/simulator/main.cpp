@@ -1,4 +1,6 @@
 #include "scene.hpp"
+#include "referee.hpp"
+#include <future>
 #include <rm2027/api/messages.h>
 #include <rm2027/api/server.h>
 #include <rm2027/video/video_sender.h>
@@ -66,11 +68,13 @@ void read_bgr(Texture2D texture, std::vector<std::uint8_t>& out) {
 int run(int argc, char** argv) {
     constexpr int width = 1920, height = 1080, view_w = 960, view_h = 540;
     int fps = 60, frames = 0, control_port = 3333, video_port = 3334;
+    bool video = true;
     for (int i = 1; i < argc; ++i) {
         std::string_view arg = argv[i];
+        if (arg == "--wait-video") { video = false; continue; }
         if (arg == "--help") {
             std::cout << "zenith_simulator [--fps 1..60] [--frames N] "
-                         "[--control-port N] [--video-port N]\n"
+                         "[--control-port N] [--video-port N] [--wait-video]\n"
                          "Loopback MQTT input / BUAA HEVC video output. Esc closes "
                          "the monitor.\n";
             return 0;
@@ -112,7 +116,7 @@ int run(int argc, char** argv) {
         throw std::runtime_error(error);
 
     SetTraceLogLevel(LOG_WARNING);
-    InitWindow(view_w, view_h + 56, "Zenith Simulator | Camera monitor");
+    InitWindow(view_w, view_h + 82, "Zenith Simulator | Camera monitor");
     if (!IsWindowReady())
         throw std::runtime_error("cannot open desktop window");
     struct WindowGuard {
@@ -134,26 +138,49 @@ int run(int argc, char** argv) {
     std::cout << "SIM READY 127.0.0.1 MQTT " << control_port << " / UDP " << video_port << " / " << width
               << "x" << height << " @ " << fps << " target\n"
               << std::flush;
+    Referee referee;
+    referee.reset(GetTime());
+    std::future<void> stopping_mqtt;
+    bool mqtt = true;
     unsigned sent = 0;
     while (!stopping && !WindowShouldClose() && (!frames || sent < static_cast<unsigned>(frames))) {
-        auto in = controls.sample();
+        const double now = GetTime();
+        referee.tick(now);
+        if (IsKeyPressed(KEY_N)) referee.advance(now);
+        if (IsKeyPressed(KEY_P)) referee.pause(now);
+        if (IsKeyPressed(KEY_V)) video = !video;
+        if (stopping_mqtt.valid() && stopping_mqtt.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            stopping_mqtt.get();
+        if (IsKeyPressed(KEY_M) && !stopping_mqtt.valid()) {
+            if (mqtt) {
+                controls.release();
+                // The broker joins its keepalive thread; never block the camera on it.
+                stopping_mqtt = std::async(std::launch::async, [&server] { server.stop(); });
+            } else if (!server.start(&error)) throw std::runtime_error(error);
+            mqtt = !mqtt;
+        }
+        if (mqtt) referee.publish(server, now);
+        auto in = mqtt ? controls.sample() : Input{};
         rig.advance(in.keys, in.dx, in.dy, GetFrameTime());
         BeginTextureMode(target);
         draw_yard(rig.camera());
         EndTextureMode();
-        read_bgr(target.texture, bgr);
-        if (!tx.sendFrame(bgr.data(), width, height, width * 3, &error))
-            throw std::runtime_error(error);
-        ++sent;
+        if (video) {
+            read_bgr(target.texture, bgr);
+            if (!tx.sendFrame(bgr.data(), width, height, width * 3, &error))
+                throw std::runtime_error(error);
+            ++sent;
+        }
 
         BeginDrawing();
         ClearBackground({26, 41, 45, 255});
         DrawTexturePro(target.texture, {0, 0, width, -height}, {0, 0, view_w, view_h}, {0, 0}, 0, WHITE);
-        DrawText("CAMERA  /  01", 18, view_h + 17, 20, RAYWHITE);
-        DrawText(server.clientCount() ? "CONTROL CONNECTED" : "WAITING FOR MQTT INPUT", 202, view_h + 20, 15,
-                 {151, 202, 188, 255});
-        DrawText(TextFormat("HEVC 1080p  /  UDP %d  /  %d FPS", video_port, GetFPS()), 633, view_h + 20, 15,
-                 RAYWHITE);
+        DrawText(TextFormat("BLUE 103  /  ROUND 2    %s   %02d:%02d %s", referee.phase(),
+                            referee.remaining()/60, referee.remaining()%60, referee.paused() ? "PAUSED" : ""),
+                 16, view_h + 8, 20, RAYWHITE);
+        DrawText(TextFormat("N  Next phase     P  Pause/resume     M  MQTT: %s     V  Video: %s     /     %d FPS",
+                            mqtt ? "ON" : "OFF", video ? "ON" : "OFF", GetFPS()),
+                 16, view_h + 46, 18, {151, 202, 188, 255});
         EndDrawing();
     }
     if (!tx.flush(&error))

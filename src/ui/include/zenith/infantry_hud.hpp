@@ -11,6 +11,7 @@ public:
     void leave();
     bool over_video() const;
     void mouse(bool down, core::InfantryPractice& round, core::InfantryPractice::Time now);
+    void mouse_panel(bool down, core::Stage stage);
     void toggle_supply() { supply_ = !supply_; pressed_ = Target::none; }
     void tab(bool down) { tab_ = down; }
     void cancel();
@@ -19,7 +20,7 @@ public:
     bool supply_visible(core::Stage stage) const;
 
     void draw(void* pixels, int width, int height, int pitch, const core::InfantrySnapshot& state,
-              bool video_frozen, PilotView pilot = PilotView::practice) const;
+              bool video_frozen, PilotView pilot = PilotView::practice, bool waiting_video = false) const;
 
 private:
     enum class Target { none, health, power, cooling, burst, start, supply, close_supply };

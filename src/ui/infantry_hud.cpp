@@ -90,6 +90,9 @@ std::string clock_text(int seconds) {
 }
 const char* stage_name(Stage stage) {
     switch (stage) {
+    case Stage::unknown: return "等待裁判";
+    case Stage::idle: return "未开始";
+    case Stage::self_check: return "裁判自检";
     case Stage::preparation: return "准备阶段";
     case Stage::countdown: return "开局倒计时";
     case Stage::live: return "比赛中";
@@ -103,17 +106,6 @@ void draw_interrupted(Painter& p) {
     p.centered(warning,891,"图传中断 · 保留最后一帧",2,amber);
 }
 } // namespace
-
-void draw_waiting(void* pixels, int width, int height, int pitch) {
-    detail::Canvas canvas{pixels, width, height, pitch};
-    canvas.pixel_coordinates();
-    Painter p{canvas, width / design_width, height / design_height, {}};
-    p.fill({0,0,design_width,design_height}, navy);
-    p.text(960,466,"RMUL  /  VIDEO",2,mint,Painter::Align::center);
-    p.text(960,514,"未收到图传",4,ink,Painter::Align::center);
-    p.text(960,600,"正在监听 UDP 3334",2,muted,Painter::Align::center);
-    canvas.finish();
-}
 
 void InfantryHud::move(float x, float y) {
     x_ = x * (design_width / canvas_width);
@@ -150,7 +142,9 @@ InfantryHud::Target InfantryHud::hit(Stage stage) const {
     return Target::none;
 }
 void InfantryHud::mouse(bool down, core::InfantryPractice& round, core::InfantryPractice::Time now) {
-    const auto target = hit(round.snapshot(now).stage);
+    const auto stage = round.snapshot(now).stage;
+    if (stage == Stage::live) return mouse_panel(down, stage);
+    const auto target = hit(stage);
     if (down) {
         pressed_ = target;
         return;
@@ -162,17 +156,28 @@ void InfantryHud::mouse(bool down, core::InfantryPractice& round, core::Infantry
         case Target::cooling: round.select(core::Launcher::cooling); break;
         case Target::burst: round.select(core::Launcher::burst); break;
         case Target::start: round.start(now); break;
-        case Target::supply: supply_ = !supply_; break;
-        case Target::close_supply: supply_ = false; break;
+        case Target::supply:
+        case Target::close_supply:
         case Target::none: break;
         }
     }
     pressed_ = Target::none;
 }
 
+void InfantryHud::mouse_panel(bool down, Stage stage) {
+    if (stage != Stage::live) return;
+    const auto target = hit(stage);
+    if (down) pressed_ = target;
+    else {
+        if (target == pressed_ && target == Target::supply) supply_ = !supply_;
+        if (target == pressed_ && target == Target::close_supply) supply_ = false;
+        pressed_ = Target::none;
+    }
+}
+
 void InfantryHud::draw(void* pixels, int width, int height, int pitch, const core::InfantrySnapshot& s,
-                       bool video_frozen, PilotView pilot) const {
-    const bool sim = pilot != PilotView::practice;
+                       bool video_frozen, PilotView pilot, bool waiting_video) const {
+    const bool referee = pilot != PilotView::practice;
     detail::Canvas canvas{pixels, width, height, pitch};
     canvas.pixel_coordinates();
     Painter p{canvas, width / design_width, height / design_height, {}};
@@ -196,31 +201,30 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
         }
     };
 
+    auto number = [](int value) { return value < 0 ? std::string("--") : std::to_string(value); };
+    if (waiting_video) p.fill({0,0,design_width,design_height}, navy);
     p.outline(top, navy);
     p.text(60,48,"ZENITH / RMUL 27",2,muted);
-    p.text(60,83,"03  步兵",3);
-    p.text(1860,49,sim ? "本机模拟" : "本机练习 / 10 倍速",2,muted,Painter::Align::right);
-    const auto signal = video_frozen ? amber : mint;
-    p.text(1860,90,video_frozen ? "图传中断" : "图传正常",2,signal,Painter::Align::right);
-    p.fill({1746,98,8,8}, signal);
+    p.text(60,83,referee ? number(s.robot_id) + "  步兵" : "03  步兵",3);
+    const bool fresh = s.telemetry == core::TelemetryStatus::fresh;
+    p.text(1860,49,!referee ? "本机练习 / 10 倍速" : fresh ? "裁判在线" :
+           s.telemetry == core::TelemetryStatus::waiting ? "等待裁判数据" : "裁判遥测过期",
+           2,referee && !fresh ? amber : muted,Painter::Align::right);
+    const auto signal = video_frozen || waiting_video ? amber : mint;
+    p.text(1860,90,waiting_video ? "未收到图传" : video_frozen ? "图传中断" : "图传正常",2,signal,Painter::Align::right);
 
     constexpr Box red_score{484,30,308,114}, timer{792,30,336,114}, blue_score{1128,30,308,114};
     p.fill(red_score,panel); p.fill({red_score.x,red_score.y,red_score.w,2},red);
     p.fill(blue_score,panel); p.fill({blue_score.x,blue_score.y,blue_score.w,2},blue);
-    p.centered(red_score,47,"红方控制度 / 己方",2,red);
-    p.centered(blue_score,47,"蓝方控制度",2,blue);
-    p.centered(red_score,77,std::to_string(s.red_control),5);
-    p.centered(blue_score,77,std::to_string(s.blue_control),5);
-    p.centered(timer,47,sim ? "自由驾驶" : stage_name(s.stage),2,mint);
-    if (sim) {
-        p.centered(timer,88,pilot == PilotView::driving ? "WASD 底盘 / 鼠标 Gimbal" :
-                   pilot == PilotView::offline ? "控制未连接" : pilot == PilotView::panel ? "面板操作" : "点击画面开始驾驶");
-    } else {
-        p.centered(timer,77,s.stage == Stage::preparation ? "--:--" : clock_text(s.seconds_left),5);
-    }
-
+    p.centered(red_score,47,(!referee || (s.robot_id > 0 && s.robot_id < 100)) ? "红方控制度 / 己方" : "红方控制度",2,red);
+    p.centered(blue_score,47,s.robot_id > 100 ? "蓝方控制度 / 己方" : "蓝方控制度",2,blue);
+    p.centered(red_score,77,number(s.red_control),5);
+    p.centered(blue_score,77,number(s.blue_control),5);
+    const auto round = referee && s.current_round > 0 ? "第 " + number(s.current_round) + " 局 / " : "";
+    p.centered(timer,47,round + (s.paused ? "裁判暂停" : stage_name(s.stage)),2,s.paused ? amber : mint);
+    p.centered(timer,77,s.seconds_left < 0 || (!referee && s.stage == Stage::preparation) ? "--:--" : clock_text(s.seconds_left),5);
     // During play, the video center is left clear except for the reticle.
-    if (s.stage == Stage::live) {
+    if (s.stage == Stage::live && !waiting_video) {
         p.fill({929,539,19,2},mint,200);
         p.fill({972,539,19,2},mint,200);
         p.fill({959,509,2,19},mint,200);
@@ -231,10 +235,10 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
     p.outline(bottom,navy);
     auto meter = [&](float x, const char* label, int value, int max, Color accent) {
         p.text(x,954,label,2,muted);
-        auto number = std::to_string(value);
-        if (max != 0) number += "/" + std::to_string(max);
-        p.text(x,985,number,3);
-        if (max != 0) {
+        auto reading = number(value);
+        if (max > 0) reading += "/" + std::to_string(max);
+        p.text(x,985,reading,3);
+        if (max > 0 && value >= 0) {
             p.fill({x,1027,202,3},edge);
             p.fill({x,1027,202.f * std::clamp(static_cast<float>(value)/max,0.f,1.f),3},accent);
         }
@@ -245,15 +249,18 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
     meter(861,"允许发弹量 / 发",s.ammo,0,ink);
     p.fill({1205,959,2,66},edge);
     if (s.stage == Stage::live) {
-        p.text(1240,981,"按住 Tab  查看队伍血量",2,stats_visible(s.stage) ? mint : muted);
-        button(supply,Target::supply,sim ? "B  查看补给" : "查看补给",supply_visible(s.stage));
-    } else {
+        p.text(1240,referee ? 962 : 981,"按住 Tab  查看队伍血量",2,stats_visible(s.stage) ? mint : muted);
+        if (referee) p.text(1240,1000,pilot == PilotView::driving ? "WASD / 鼠标转向" :
+                   pilot == PilotView::offline ? "控制未连接" : pilot == PilotView::panel ? "面板操作" :
+                   waiting_video ? "等待图传" : "点击画面开始驾驶",2,muted);
+        button(supply,Target::supply,referee ? "B  查看补给" : "查看补给",supply_visible(s.stage));
+    } else if (!referee) {
         const auto chassis = s.chassis == core::Chassis::health ? "血量优先" : "功率优先";
         const auto launcher = s.launcher == core::Launcher::cooling ? "冷却优先" : "爆发优先";
         p.text(1240,981,std::string(chassis) + " / " + launcher,2,muted);
     }
 
-    if (s.stage == Stage::preparation) {
+    if (!referee && s.stage == Stage::preparation) {
         constexpr Box choices{592,209,736,656};
         p.outline(choices,panel);
         p.fill({592,209,736,3},mint);
@@ -273,18 +280,21 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
         p.outline(countdown,panel);
         p.fill({countdown.x,countdown.y,countdown.w,3},mint);
         p.centered(countdown,420,"比赛即将开始",3);
-        p.centered(countdown,476,std::to_string(s.seconds_left),9,mint);
+        p.centered(countdown,476,number(s.seconds_left),9,mint);
         p.centered(countdown,609,"配置已锁定",2,muted);
     } else if (s.stage == Stage::settlement) {
         constexpr Box result{620,357,680,318};
-        const bool red_win = s.red_control > s.blue_control, blue_win = s.blue_control > s.red_control;
+        const bool red_win = referee ? s.result == 1 : s.red_control > s.blue_control,
+                   blue_win = referee ? s.result == 2 : s.blue_control > s.red_control;
         const auto winner_color = red_win ? red : blue_win ? blue : mint;
         p.outline(result,panel);
         p.fill({result.x,result.y,result.w,3},winner_color);
-        p.centered(result,389,"练习结算",3,muted);
-        p.centered(result,445,red_win ? "红方获胜" : blue_win ? "蓝方获胜" : "平局",5,winner_color);
-        p.centered(result,536,"控制度 " + std::to_string(s.red_control) + " / " + std::to_string(s.blue_control),3);
-        p.centered(result,616,"按 Esc 退出",2,muted);
+        p.centered(result,389,referee ? "裁判结算" : "练习结算",3,muted);
+        p.centered(result,445,red_win ? "红方获胜" : blue_win ? "蓝方获胜" : referee && s.result != 0 ? "结果待定" : "平局",5,winner_color);
+        p.centered(result,536,"控制度 " + number(s.red_control) + " / " + number(s.blue_control),3);
+        const char* reasons[]{"原因未提供","基地被摧毁","控制度","全队总攻击伤害","全队机器人总剩余血量",
+                              "平局","异常终止","主裁判手动判定胜负"};
+        p.centered(result,616,referee ? reasons[s.reason >= 1 && s.reason <= 7 ? s.reason : 0] : "按 Esc 退出",2,muted);
     }
 
     if (stats_visible(s.stage)) {
@@ -299,9 +309,9 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
         for (int i = 0; i < 3; ++i) {
             const float y = 274.f+37*i;
             if (i == 1) p.fill({50,y-4,368,32},card);
-            p.text(57,y,roles[i]);
-            p.text(red_column,y,std::to_string(s.red_health[i]),2,ink,centered);
-            p.text(blue_column,y,std::to_string(s.blue_health[i]),2,ink,centered);
+            p.text(57,y,(i == 1 && s.robot_id % 100 == 4) ? "04  步兵" : roles[i]);
+            p.text(red_column,y,number(s.red_health[i]),2,ink,centered);
+            p.text(blue_column,y,number(s.blue_health[i]),2,ink,centered);
         }
         p.text(57,400,"松开 Tab 收起",2,muted);
     }
@@ -309,14 +319,17 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
         p.outline({1368,622,516,290},panel,edge,246);
         p.fill({1368,622,516,2},mint);
         p.text(1396,642,"补给 / 17 mm",3);
-        p.text(1396,693,"队伍金币 " + std::to_string(s.gold),3);
-        p.text(1396,740,"10 金币 / 10 发",2,muted);
-        p.text(1396,781,s.supply_available ? "可在此处补给" : "进入补给区后可兑换",2,
+        p.text(1396,693,"队伍金币 " + number(s.gold),3);
+        if (!referee) p.text(1396,740,"10 金币 / 10 发",2,muted);
+        p.text(1396,781,referee ? (!s.supply_known ? "等待补给资格" : s.supply_available ? "可远程补给" : "远程补给不可用") : (s.supply_available ? "可在此处补给" : "进入补给区后可兑换"),2,
                s.supply_available ? mint : amber);
         p.text(1396,852,"仅查看",2,muted);
         button(close_supply,Target::close_supply,"关闭");
     }
-    if (video_frozen) draw_interrupted(p);
+    if (waiting_video) {
+        const float y = s.stage == Stage::countdown || s.stage == Stage::settlement ? 884 : 515;
+        p.text(960,y,"未收到图传",3,amber,Painter::Align::center);
+    } else if (video_frozen) draw_interrupted(p);
     canvas.finish();
 }
 } // namespace zenith::ui

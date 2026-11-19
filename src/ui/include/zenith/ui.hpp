@@ -25,8 +25,6 @@ private:
     std::uint64_t activations_ = 0;
 };
 
-void draw_waiting(void* pixels, int width, int height, int pitch);
-
 // External ARGB8888 pixels, no ownership and no window. Output is premultiplied.
 void draw(void* pixels, int width, int height, int pitch, std::uint64_t frame,
           std::string_view source = {}, const InputButton* button = nullptr);

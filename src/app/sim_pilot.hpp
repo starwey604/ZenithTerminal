@@ -1,27 +1,29 @@
 #pragma once
 #include <SDL3/SDL_events.h>
+#include "telemetry.hpp"
 #include <mqtt/async_client.h>
 #include <zenith/infantry_hud.hpp>
 #include <zenith/preview.hpp>
 
 namespace zenith {
-// Interactive local rig. Both drawing and hit-testing use a live-stage fixture, without the 30s timeout.
-inline constexpr auto sim_hud_time = core::InfantryPractice::Time{} + std::chrono::seconds(14);
 class SimPilot {
   public:
-    SimPilot(Preview& window, ui::InfantryHud& hud, core::InfantryPractice& round, int width, int height);
+    SimPilot(Preview& window, ui::InfantryHud& hud, int width, int height);
     ~SimPilot();
     bool handle(const SDL_Event&); // false: close client
-    void flush();
+    core::InfantrySnapshot flush();
+    void set_video_size(int width, int height);
     ui::PilotView view() const;
 
   private:
     Preview& window_;
     ui::InfantryHud& hud_;
-    core::InfantryPractice& round_;
+    Telemetry telemetry_;
+    core::Stage stage_{core::Stage::unknown};
+    bool has_video_{};
     float sx_, sy_;
-    mqtt::async_client mqtt_{"tcp://127.0.0.1:3333", "3"};
-    mqtt::token_ptr connecting_;
+    mqtt::async_client mqtt_{"tcp://127.0.0.1:3333", "103"};
+    mqtt::token_ptr connecting_, subscribing_;
     std::chrono::steady_clock::time_point retry_at_{};
     bool online_ = false;
     void update_connection();

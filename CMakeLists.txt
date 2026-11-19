@@ -78,15 +78,27 @@ endif()
 if(ZT_ENABLE_PREVIEW AND ZT_VIDEO_BACKEND STREQUAL "vaapi")
     add_subdirectory(src/preview)
     set(_upstream_proto "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/BUAABackend/proto")
-    add_custom_command(
-        OUTPUT "${_generated}/rm2027_client_up.pb.cc" "${_generated}/rm2027_client_up.pb.h"
-        COMMAND "${ZT_HOST_PROTOC}" --proto_path=${_upstream_proto} --cpp_out=${_generated}
-                "${_upstream_proto}/rm2027_client_up.proto"
-        DEPENDS "${ZT_HOST_PROTOC}" "${_upstream_proto}/rm2027_client_up.proto"
-        VERBATIM)
+    add_library(zenith_telemetry STATIC src/app/telemetry.cpp)
+    target_include_directories(zenith_telemetry PUBLIC "${_generated}" src/app)
+    target_link_libraries(zenith_telemetry PUBLIC zenith_core protobuf::libprotobuf)
+    foreach(direction up down)
+        set(proto rm2027_client_${direction})
+        add_custom_command(
+            OUTPUT "${_generated}/${proto}.pb.cc" "${_generated}/${proto}.pb.h"
+            COMMAND "${ZT_HOST_PROTOC}" --proto_path=${_upstream_proto} --cpp_out=${_generated}
+                    "${_upstream_proto}/${proto}.proto"
+            DEPENDS "${ZT_HOST_PROTOC}" "${_upstream_proto}/${proto}.proto"
+            VERBATIM)
+        target_sources(zenith_telemetry PRIVATE "${_generated}/${proto}.pb.cc")
+    endforeach()
     target_sources(zenith_terminal PRIVATE src/app/desktop_receiver.cpp src/app/sim_pilot.cpp
-        src/app/video_player.cpp "${_generated}/rm2027_client_up.pb.cc")
+        src/app/video_player.cpp)
+    if(BUILD_TESTING)
+        add_executable(telemetry_tests tests/telemetry_tests.cpp)
+        target_link_libraries(telemetry_tests PRIVATE zenith_telemetry)
+        add_test(NAME telemetry-unit COMMAND telemetry_tests)
+    endif()
     target_compile_definitions(zenith_terminal PRIVATE ZT_DESKTOP_RECEIVER=1)
-    target_link_libraries(zenith_terminal PRIVATE zenith_decoder_vaapi zenith_backend
+    target_link_libraries(zenith_terminal PRIVATE zenith_telemetry zenith_decoder_vaapi zenith_backend
         zenith_display_drm zenith_preview zenith_ui)
 endif()

@@ -14,6 +14,6 @@ set(RM_BUILD_VIDEO OFF)
 add_subdirectory("${vendor}/BUAABackend" buaa EXCLUDE_FROM_ALL)
 add_subdirectory("${vendor}/raylib" raylib-build EXCLUDE_FROM_ALL)
 
-add_executable(zenith_simulator main.cpp scene.cpp)
+add_executable(zenith_simulator main.cpp scene.cpp referee.cpp)
 target_compile_features(zenith_simulator PRIVATE cxx_std_20)
 target_link_libraries(zenith_simulator PRIVATE raylib rm2027_api_server rm2027_video rm2027_proto)

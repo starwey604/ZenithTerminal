@@ -75,7 +75,7 @@ HEVC MP4 → 回放发送器 → BUAA UDP 分片 → zenith_backend 重组、断
 BUAA 子模块已切到 starwey604 的 fork，原 BGR 解码器的 FFmpeg 9 兼容性已修复，
 并通过 FFmpeg 9.0.2 / 4.4.2 编解码回归。原 BUAA 工具可单独构建；Zenith 仍走
 上述 VAAPI 路径。固定提交、构建和验证见 [第三方依赖说明](../3rdparty/README.md)。
-录像发送器不使用 MQTT。[桌面自由驾驶](../README.md#用可交互的-3d-场景调图传)通过 MQTT 向本机模拟器发送键鼠输入；HUD 数值仍来自本地练习数据。
+录像发送器不使用 MQTT。[桌面自由驾驶](../README.md#用可交互的-3d-场景调图传)通过 MQTT 向本机模拟器发送键鼠输入；HUD 独立订阅裁判遥测。只开录像时显示图传，不生成练习读数。
 
 ## RK3566 与测试
 

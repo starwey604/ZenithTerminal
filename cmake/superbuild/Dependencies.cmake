@@ -120,6 +120,10 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND
     set_tests_properties(video-tests PROPERTIES LABELS unit TIMEOUT 30)
 endif()
 
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND ZT_ENABLE_PREVIEW AND ZT_VIDEO_BACKEND STREQUAL "vaapi")
+    add_test(NAME telemetry-unit COMMAND "${CMAKE_BINARY_DIR}/app/telemetry_tests")
+endif()
+
 # Host-only development tool; the default build and the Radxa SDK do not need GL or x265.
 if(ZT_PLATFORM STREQUAL "native" AND NOT CMAKE_TOOLCHAIN_FILE)
     ExternalProject_Add(zenith_simulator

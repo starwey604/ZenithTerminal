@@ -24,38 +24,35 @@ int run_desktop_receiver() {
     using namespace std::chrono_literals;
     constexpr int width = 1280, height = 720;
     Preview window(width, height);
-    {
-        std::vector<uint32_t> waiting(width * height);
-        ui::draw_waiting(waiting.data(), width, height, width * 4);
-        window.show(waiting.data(), width * 4);
-    }
+    std::vector<uint32_t> waiting(width * height);
     VideoPlayer player("0.0.0.0", 3334, "/dev/dri/renderD128");
     std::unique_ptr<display::AtomicDisplay> display;
     std::shared_ptr<const video::Frame> shown;
     ui::InfantryHud hud;
-    core::InfantryPractice round;
-    round.start(core::InfantryPractice::Time{});
-    const auto state = round.snapshot(sim_hud_time);
-    std::unique_ptr<SimPilot> pilot;
+    SimPilot pilot(window, hud, width, height);
+    std::optional<core::InfantrySnapshot> drawn_state;
     bool was_frozen = false;
     auto drawn_view = ui::PilotView::offline;
     for (;;) {
         bool input_changed = false;
         SDL_Event event;
         while (window.poll_event(event)) {
-            if (pilot) {
-                if (!pilot->handle(event)) return 0;
-                input_changed = true;
-            } else if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED ||
-                       (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE)) {
-                return 0;
-            }
+            if (!pilot.handle(event)) return 0;
+            input_changed = true;
             if (event.type == SDL_EVENT_WINDOW_EXPOSED) window.redraw();
         }
         auto snapshot = player.snapshot();
         const auto& frame = snapshot.frame;
+        const auto state = pilot.flush();
+        const auto view = pilot.view();
         if (!frame) {
-            SDL_Delay(32);
+            if (input_changed || state != drawn_state || view != drawn_view) {
+                hud.draw(waiting.data(), width, height, width * 4, state, false, view, true);
+                window.show(waiting.data(), width * 4);
+                drawn_state = state;
+                drawn_view = view;
+            }
+            SDL_Delay(16);
             continue;
         }
         if (!display) {
@@ -65,14 +62,12 @@ int run_desktop_receiver() {
             // Only reuse inherited mode state on the dedicated virtual card; master is still required.
             display = std::make_unique<display::AtomicDisplay>(virtual_card(), frame->width, frame->height, true, options);
             window.set_source_size(frame->width, frame->height);
-            pilot = std::make_unique<SimPilot>(window, hud, round, frame->width, frame->height);
+            pilot.set_video_size(frame->width, frame->height);
         } else if (frame->color != shown->color) {
             throw std::runtime_error("video color metadata changed; restart the receiver for the new stream");
         }
-        pilot->flush();
-        const auto view = pilot->view();
         const bool frozen = std::chrono::steady_clock::now() - snapshot.frame_at >= 500ms;
-        if (frame == shown && !input_changed && frozen == was_frozen && view == drawn_view) {
+        if (frame == shown && state == drawn_state && !input_changed && frozen == was_frozen && view == drawn_view) {
             SDL_Delay(frozen ? 16 : 4);
             continue;
         }
@@ -84,6 +79,7 @@ int run_desktop_receiver() {
         const auto image = display->present(targets.slot);
         window.show(image.pixels, image.pitch);
         if (!shown) std::cout << "VIDEO LIVE " << image.width << 'x' << image.height << std::endl;
+        drawn_state = state;
         shown = frame;
         drawn_view = view;
         was_frozen = frozen;

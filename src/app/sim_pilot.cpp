@@ -22,13 +22,21 @@ unsigned movement(SDL_Scancode code) {
     }
 }
 } // namespace
-SimPilot::SimPilot(Preview& window, ui::InfantryHud& hud, core::InfantryPractice& round, int width,
-                   int height)
-    : window_(window), hud_(hud), round_(round), sx_(ui::canvas_width / width),
-      sy_(ui::canvas_height / height), focused_(window.focused()) {}
+SimPilot::SimPilot(Preview& window, ui::InfantryHud& hud, int width, int height)
+    : window_(window), hud_(hud), sx_(ui::canvas_width / width),
+      sy_(ui::canvas_height / height), focused_(window.focused()) {
+    mqtt_.start_consuming();
+}
+void SimPilot::set_video_size(int width, int height) {
+    sx_ = ui::canvas_width / width;
+    sy_ = ui::canvas_height / height;
+    has_video_ = true;
+}
 void SimPilot::offline() {
-    if (online_) std::cerr << "Simulator control disconnected; video continues\n";
+    if (online_) std::cerr << "MQTT disconnected; video continues\n";
     online_ = false;
+    subscribing_.reset();
+    telemetry_.disconnected();
     armed_ = false;
     route();
     dirty_ = false;
@@ -42,10 +50,17 @@ void SimPilot::update_connection() {
         }
         if (mqtt_.is_connected()) {
             if (!online_) {
+                if (!subscribing_) {
+                    auto topics = mqtt::string_collection::create(std::vector<std::string>(
+                        Telemetry::topics.begin(), Telemetry::topics.end()));
+                    subscribing_ = mqtt_.subscribe(topics, std::vector<int>(topics->size(), 1));
+                }
+                if (!subscribing_->try_wait()) return;
+                subscribing_.reset();
                 online_ = true;
-                std::cout << "SIM CONTROL READY 127.0.0.1:3333" << std::endl;
+                std::cout << "TELEMETRY READY 127.0.0.1:3333" << std::endl;
             }
-        } else if (online_) {
+        } else if (online_ || subscribing_) {
             offline();
         } else if (std::chrono::steady_clock::now() >= retry_at_) {
             mqtt::connect_options opts(MQTTVERSION_3_1_1);
@@ -65,13 +80,13 @@ SimPilot::~SimPilot() {
             dx_ = dy_ = wheel_ = 0;
             left_ = right_ = middle_ = false;
             publish();
-            mqtt_.disconnect(1000)->wait();
+            mqtt_.disconnect(1000)->wait_for(std::chrono::seconds(2));
         }
     } catch (const mqtt::exception& e) {
         std::cerr << "Sim control disconnect: " << e.what() << '\n';
     }
 }
-bool SimPilot::panel() const { return hud_.stats_visible(Stage::live) || hud_.supply_visible(Stage::live); }
+bool SimPilot::panel() const { return hud_.stats_visible(stage_) || hud_.supply_visible(stage_); }
 ui::PilotView SimPilot::view() const {
     if (panel()) return ui::PilotView::panel;
     if (!online_) return ui::PilotView::offline;
@@ -98,10 +113,23 @@ void SimPilot::publish() {
     wheel_ = 0;
     dirty_ = false;
 }
-void SimPilot::flush() {
+core::InfantrySnapshot SimPilot::flush() {
     update_connection();
-    if (online_ && dirty_)
-        publish();
+    const auto now = Telemetry::Clock::now();
+    mqtt::const_message_ptr message;
+    while (mqtt_.try_consume_message(&message)) {
+        if (message && online_) telemetry_.receive(message->get_topic(), message->get_payload_str(), now);
+    }
+    auto state = telemetry_.snapshot(now);
+    if (state.stage != stage_) {
+        hud_.cancel();
+        hud_.escape(stage_);
+        stage_ = state.stage;
+        if (stage_ != Stage::live) armed_ = false;
+        route();
+    }
+    if (online_ && dirty_) publish();
+    return state;
 }
 void SimPilot::route() {
     const bool next = online_ && focused_ && armed_ && !panel();
@@ -138,13 +166,13 @@ bool SimPilot::handle(const SDL_Event& e) {
     if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) {
         if (e.key.repeat)
             return true;
-        if (e.key.scancode == SDL_SCANCODE_TAB)
+        if (e.key.scancode == SDL_SCANCODE_TAB && stage_ == Stage::live)
             hud_.tab(e.key.down);
-        else if (e.key.scancode == SDL_SCANCODE_B && e.key.down)
+        else if (e.key.scancode == SDL_SCANCODE_B && stage_ == Stage::live && e.key.down)
             hud_.toggle_supply();
         else if (e.key.scancode == SDL_SCANCODE_ESCAPE && e.key.down) {
-            if (!hud_.escape(Stage::live)) {
-                if (hud_.stats_visible(Stage::live))
+            if (!hud_.escape(stage_)) {
+                if (hud_.stats_visible(stage_))
                     hud_.tab(false);
                 else if (armed_)
                     armed_ = false;
@@ -179,10 +207,10 @@ bool SimPilot::handle(const SDL_Event& e) {
         } else if (e.button.button == SDL_BUTTON_LEFT) {
             const float x = e.button.x * sx_, y = e.button.y * sy_;
             hud_.move(x, y);
-            if (online_ && !armed_ && !panel() && e.button.down && hud_.over_video())
+            if (online_ && has_video_ && stage_ == Stage::live && !armed_ && !panel() && e.button.down && hud_.over_video())
                 armed_ = true;
             else
-                hud_.mouse(e.button.down, round_, sim_hud_time);
+                hud_.mouse_panel(e.button.down, stage_);
         }
     } else if (e.type == SDL_EVENT_MOUSE_WHEEL && driving_) {
         wheel_ += e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.integer_y : e.wheel.integer_y;
