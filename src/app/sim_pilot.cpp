@@ -22,11 +22,12 @@ unsigned movement(SDL_Scancode code) {
     }
 }
 } // namespace
-SimPilot::SimPilot(Preview& window, ui::InfantryHud& hud, const ui::ConnectionSettings& config, int width, int height)
-    : window_(window), hud_(hud), sx_(ui::canvas_width / width),
+SimPilot::SimPilot(ui::InfantryHud& hud, const ui::ConnectionSettings& config, int width, int height,
+                   bool focused, std::function<void(bool)> relative_mouse)
+    : relative_mouse_(std::move(relative_mouse)), hud_(hud), sx_(ui::canvas_width / width),
       sy_(ui::canvas_height / height), config_(config),
       mqtt_("tcp://" + config.server + ":" + std::to_string(config.mqtt_port), std::to_string(config.robot_id)),
-      focused_(window.focused()) {
+      focused_(focused) {
     mqtt_.start_consuming();
 }
 void SimPilot::set_video_size(int width, int height) {
@@ -101,7 +102,7 @@ core::InfantrySnapshot SimPilot::session_state(Telemetry::Clock::time_point now)
     return state;
 }
 bool SimPilot::controls_enabled() const {
-    return config_.training() && telemetry_.matches_seat(config_.robot_id);
+    return relative_mouse_ && config_.training() && telemetry_.matches_seat(config_.robot_id);
 }
 void SimPilot::send(const char* topic, const std::string& payload) {
     if (!online_ || !controls_enabled()) return;
@@ -162,7 +163,7 @@ void SimPilot::route() {
     keys_ = 0;
     dx_ = dy_ = wheel_ = 0;
     left_ = right_ = middle_ = false;
-    window_.set_relative(next);
+    if (relative_mouse_) relative_mouse_(next);
     if (online_) publish();
     hud_.leave();
 }

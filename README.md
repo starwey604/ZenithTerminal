@@ -76,7 +76,7 @@ cmake --build --preset native --target zenith_simulator
 ./build/native/bin/zenith_simulator
 ```
 
-桌面窗口显示相机视角；同一画面以 1920×1080 HEVC 发往本机 UDP 3334。
+默认将相机画面以 1920×1080 HEVC 发往本机 UDP 3334。跨网线联调时，用 `--mqtt-bind` 指定电脑有线地址、`--video-target` 指定板子地址，见[实板 HUD 操作与断线实测](doc/ZERO3E_VIDEO.md)。
 按 Esc 关闭。目标只按需构建，不进入 RK3566 固件；宿主需要 X11（或 XWayland）、
 OpenGL 和带 libx265 的 FFmpeg 开发库（libavcodec、libavformat、libavutil、libswscale）。
 

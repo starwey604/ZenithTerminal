@@ -223,7 +223,7 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
     auto number = [](int value) { return value < 0 ? std::string("--") : std::to_string(value); };
     if (waiting_video) p.fill({0,0,design_width,design_height}, navy);
     p.outline(top, navy);
-    p.text(60,48,referee ? "F1  连接设置" : "ZENITH / RMUL 27",2,muted);
+    p.text(60,48,!referee ? "ZENITH / RMUL 27" : output_ == Output::board ? "ZERO 3E / HDMI" : "F1  连接设置",2,muted);
     const bool mismatch = referee && s.robot_id >= 0 && s.selected_id > 0 && s.robot_id != s.selected_id;
     if (mismatch) p.text(60,89,"席位 " + number(s.selected_id) + " / 回报 " + number(s.robot_id),2,amber);
     else p.text(60,83,referee ? number(s.robot_id < 0 ? s.selected_id : s.robot_id) + "  步兵" : "03  步兵",3);

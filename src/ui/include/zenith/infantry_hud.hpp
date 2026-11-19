@@ -10,6 +10,8 @@ struct MatchCommand {
 };
 class InfantryHud {
 public:
+    enum class Output { desktop, board };
+    explicit InfantryHud(Output output = Output::desktop) : output_(output) {}
     // Pointer positions are in the shared 1280 × 720 input canvas coordinates.
     void move(float x, float y);
     void leave();
@@ -31,6 +33,7 @@ public:
               bool video_frozen, PilotView pilot = PilotView::practice, bool waiting_video = false) const;
 
 private:
+    Output output_;
     enum class Target { none, health, power, cooling, burst, start, supply, close_supply, lot10, lot30, lot50, buy };
     enum class Feedback { idle, pending, applied, different, updated, unconfirmed, interrupted };
     Feedback feedback_{};

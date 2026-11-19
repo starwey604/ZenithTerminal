@@ -107,7 +107,7 @@ struct AtomicDisplay::Impl {
     struct Buffers { std::unique_ptr<Buffer> video, ui, capture; };
     std::array<Buffers, 2> slots;
     int current{-1};
-    bool active{}, pending{};
+    bool active{}, pending{}, color_changed{};
     int width{}, height{};
     DisplayOptions options;
 
@@ -176,7 +176,7 @@ struct AtomicDisplay::Impl {
     void configure(Request& r, unsigned index, int* out_fence) {
         require(index < slots.size() && static_cast<int>(index) != current, "cannot submit or overwrite the scanning slot");
         const auto& slot = slots[index];
-        if (!active || options.full_state_each_frame) {
+        if (!active || options.full_state_each_frame || color_changed) {
             r.add(connector.id, connector.properties, "CRTC_ID", crtc.id);
             if (options.writeback) r.add(writeback.id, writeback.properties, "CRTC_ID", crtc.id);
             r.add(crtc.id, crtc.properties, "MODE_ID", mode_blob);
@@ -266,6 +266,12 @@ FrameTargets AtomicDisplay::next_frame() {
     const unsigned next = impl_->current == 0 ? 1 : 0;
     return {next, impl_->slots[next].video->view(), impl_->slots[next].ui->view()};
 }
+void AtomicDisplay::set_video_color(video::Color color) {
+    if (impl_->options.color != color) {
+        impl_->options.color = color;
+        impl_->color_changed = true;
+    }
+}
 void AtomicDisplay::test_only(unsigned slot) {
     require(!impl_->pending, "previous submission still pending");
     Request request; impl_->configure(request, slot, nullptr);
@@ -287,6 +293,7 @@ void AtomicDisplay::submit(unsigned slot, PresentTiming* timing) {
     const auto committed = Clock::now();
     impl_->fence.reset(fence);
     check(status, "atomic commit");
+    impl_->color_changed = false;
     impl_->active = true; impl_->current = slot;
     impl_->pending = true;
     if (timing) *timing = {

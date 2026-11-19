@@ -29,7 +29,8 @@ End run_session(Preview& window, const ui::ConnectionSettings& config) {
     std::unique_ptr<display::AtomicDisplay> display;
     std::shared_ptr<const video::Frame> shown;
     ui::InfantryHud hud;
-    SimPilot pilot(window, hud, config, width, height);
+    SimPilot pilot(hud, config, width, height, window.focused(),
+                   [&](bool relative) { window.set_relative(relative); });
     std::optional<core::InfantrySnapshot> drawn_state;
     bool was_frozen = false;
     auto drawn_view = ui::PilotView::offline;

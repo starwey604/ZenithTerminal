@@ -4,12 +4,13 @@
 #include <zenith/connection_page.hpp>
 #include <mqtt/async_client.h>
 #include <zenith/infantry_hud.hpp>
-#include <zenith/preview.hpp>
+#include <functional>
 
 namespace zenith {
 class SimPilot {
   public:
-    SimPilot(Preview& window, ui::InfantryHud& hud, const ui::ConnectionSettings& config, int width, int height);
+    SimPilot(ui::InfantryHud& hud, const ui::ConnectionSettings& config, int width, int height,
+             bool focused, std::function<void(bool)> relative_mouse = {});
     ~SimPilot();
     bool handle(const SDL_Event&); // false: close client
     core::InfantrySnapshot flush();
@@ -17,7 +18,8 @@ class SimPilot {
     ui::PilotView view() const;
 
   private:
-    Preview& window_;
+    // Only a desktop training window supplies capture; the board HUD is read-only.
+    std::function<void(bool)> relative_mouse_;
     ui::InfantryHud& hud_;
     Telemetry telemetry_;
     core::Stage stage_{core::Stage::unknown};

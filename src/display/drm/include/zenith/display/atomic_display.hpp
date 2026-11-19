@@ -34,6 +34,7 @@ public:
     // Writable until submitted; do not retain writable views after submit()/present().
     // After submit() returns, the old scanning slot is writable even while writeback runs.
     FrameTargets next_frame();
+    void set_video_color(video::Color color); // Applied atomically with the next framebuffer.
     void test_only(unsigned slot);
     // Blocks for commit and, when enabled, writeback. No writeback returns an empty
     // capture. A captured image remains valid until this slot is reused.

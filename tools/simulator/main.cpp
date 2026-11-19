@@ -5,6 +5,7 @@
 #include <rm2027/api/server.h>
 #include <rm2027/video/video_sender.h>
 
+#include <arpa/inet.h>
 #include <charconv>
 #include <csignal>
 #include <iostream>
@@ -68,6 +69,7 @@ void read_bgr(Texture2D texture, std::vector<std::uint8_t>& out) {
 int run(int argc, char** argv) {
     constexpr int width = 1920, height = 1080, view_w = 960, view_h = 540;
     int fps = 60, frames = 0, control_port = 3333, video_port = 3334;
+    std::string mqtt_bind = "127.0.0.1", video_target = "127.0.0.1";
     bool video = true;
     for (int i = 1; i < argc; ++i) {
         std::string_view arg = argv[i];
@@ -75,14 +77,19 @@ int run(int argc, char** argv) {
         if (arg == "--help") {
             std::cout << "zenith_simulator [--fps 1..60] [--frames N] "
                          "[--control-port N] [--video-port N] [--wait-video]\n"
-                         "Loopback MQTT input / BUAA HEVC video output. Esc closes "
+                         "[--mqtt-bind IPv4] [--video-target IPv4] (default: loopback). Esc closes "
                          "the monitor.\n";
             return 0;
         }
         if (i + 1 == argc)
             throw std::runtime_error("missing value for " + std::string(arg));
         std::string_view v = argv[++i];
-        if (arg == "--fps")
+        if (arg == "--mqtt-bind" || arg == "--video-target") {
+            auto& address = arg == "--mqtt-bind" ? mqtt_bind : video_target;
+            address = v;
+            in_addr ip{};
+            if (inet_pton(AF_INET, address.c_str(), &ip) != 1) throw std::runtime_error("invalid IPv4: " + address);
+        } else if (arg == "--fps")
             fps = number(v, 1, 60);
         else if (arg == "--frames")
             frames = number(v, 0, 2147483647);
@@ -99,7 +106,7 @@ int run(int argc, char** argv) {
     std::mutex request_mutex;
     Controls controls;
     rm2027::Server server(
-        {.host = "127.0.0.1", .port = static_cast<uint16_t>(control_port), .logMessages = false});
+        {.host = mqtt_bind, .port = static_cast<uint16_t>(control_port), .logMessages = false});
     server.on<rm2027::KeyboardMouseControl>([&](auto message) { controls.receive(*message); });
     server.on<rm2027::RobotPerformanceSelectionCommand>([&](auto m) {
         std::lock_guard lock(request_mutex);
@@ -115,6 +122,7 @@ int run(int argc, char** argv) {
         throw std::runtime_error(error);
 
     rm2027::VideoSenderOptions options;
+    options.targetHost = video_target;
     options.targetPort = video_port;
     options.encoder.width = width;
     options.encoder.height = height;
@@ -146,7 +154,7 @@ int run(int argc, char** argv) {
     std::signal(SIGTERM, stop);
     CameraRig rig;
     std::vector<std::uint8_t> bgr(width * height * 3);
-    std::cout << "SIM READY 127.0.0.1 MQTT " << control_port << " / UDP " << video_port << " / " << width
+    std::cout << "SIM READY MQTT " << mqtt_bind << ":" << control_port << " / UDP " << video_target << ":" << video_port << " / " << width
               << "x" << height << " @ " << fps << " target\n"
               << std::flush;
     Referee referee;
