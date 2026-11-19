@@ -20,6 +20,7 @@ int main() {
     check(read().red_control == -1 && read().blue_control == -1, "cannot assign teams without identity");
     RobotStaticStatus robot;
     robot.set_robot_id(103); put(robot);
+    check(t.matches_seat(103) && !t.matches_seat(3), "seat matches referee identity");
     RobotDynamicStatus dynamic;
     dynamic.set_current_health(312); dynamic.set_current_heat(0); put(dynamic);
     GameStatus game;
@@ -35,6 +36,7 @@ int main() {
               "pause is not loss of telemetry");
     }
     t.disconnected();
+    check(!t.matches_seat(103), "new connection must confirm its own seat");
     check(read().telemetry == TelemetryStatus::stale && read().health == 312, "retain last known data");
     put(game);
     check(read().telemetry == TelemetryStatus::stale, "one packet cannot refresh other topics");

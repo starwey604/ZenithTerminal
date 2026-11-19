@@ -1,11 +1,14 @@
 #pragma once
 #include <memory>
+#include <string>
 union SDL_Event;
 namespace zenith {
 class Preview {
 public:
     Preview(int width, int height);
     bool focused() const;
+    void text_input(bool enabled);
+    void title(const std::string& title);
     void set_relative(bool enabled);
     ~Preview();
     Preview(const Preview&) = delete;

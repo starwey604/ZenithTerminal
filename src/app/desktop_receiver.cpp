@@ -5,6 +5,7 @@
 #include <zenith/display/probe.hpp>
 #include <zenith/preview.hpp>
 #include <zenith/ui.hpp>
+#include <zenith/connection_page.hpp>
 #include <SDL3/SDL.h>
 #include <chrono>
 #include <iostream>
@@ -18,18 +19,16 @@ std::string virtual_card() {
         if (display::driver_name(path) == "vkms") return path;
     throw std::runtime_error("no VKMS card found");
 }
-} // namespace
-
-int run_desktop_receiver() {
+constexpr int width = 1280, height = 720;
+enum class End { quit, settings };
+End run_session(Preview& window, const ui::ConnectionSettings& config) {
     using namespace std::chrono_literals;
-    constexpr int width = 1280, height = 720;
-    Preview window(width, height);
     std::vector<uint32_t> waiting(width * height);
-    VideoPlayer player("0.0.0.0", 3334, "/dev/dri/renderD128");
+    VideoPlayer player("0.0.0.0", config.video_port, "/dev/dri/renderD128");
     std::unique_ptr<display::AtomicDisplay> display;
     std::shared_ptr<const video::Frame> shown;
     ui::InfantryHud hud;
-    SimPilot pilot(window, hud, width, height);
+    SimPilot pilot(window, hud, config, width, height);
     std::optional<core::InfantrySnapshot> drawn_state;
     bool was_frozen = false;
     auto drawn_view = ui::PilotView::offline;
@@ -38,7 +37,9 @@ int run_desktop_receiver() {
         bool input_changed = false;
         SDL_Event event;
         while (window.poll_event(event)) {
-            if (!pilot.handle(event)) return 0;
+            if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F1)
+                return End::settings;
+            if (!pilot.handle(event)) return End::quit;
             input_changed = true;
             if (event.type == SDL_EVENT_WINDOW_EXPOSED) window.redraw();
         }
@@ -85,6 +86,46 @@ int run_desktop_receiver() {
         shown = frame;
         drawn_view = view;
         was_frozen = frozen;
+    }
+}
+} // namespace
+
+int run_desktop_receiver() {
+    Preview window(width, height);
+    ui::ConnectionPage page;
+    std::vector<uint32_t> pixels(width * height);
+    for (;;) {
+        window.title("ZenithTerminal");
+        window.set_relative(false);
+        window.set_source_size(width,height);
+        auto result = ui::ConnectionPage::Result::editing;
+        bool redraw = true;
+        while (result == ui::ConnectionPage::Result::editing) {
+            window.text_input(page.editing_text() && window.focused());
+            if (redraw) {
+                page.draw(pixels.data(),width*4);
+                window.show(pixels.data(),width*4);
+                redraw = false;
+            }
+            SDL_Event event;
+            while (result == ui::ConnectionPage::Result::editing && window.poll_event(event)) {
+                result = page.handle(event);
+                redraw = true;
+            }
+            if (!redraw) SDL_Delay(16);
+        }
+        window.text_input(false);
+        if (result == ui::ConnectionPage::Result::quit) return 0;
+        const auto& config = page.connection();
+        window.title("ZenithTerminal | " + config.server + ":" + std::to_string(config.mqtt_port)
+                     + " | ID " + std::to_string(config.robot_id) + (config.training() ? " | TRAINING" : " | READ ONLY"));
+        try {
+            if (run_session(window,config) == End::quit) return 0;
+            page.reopen();
+        } catch (const std::exception& error) {
+            std::cerr << "Session ended: " << error.what() << '\n';
+            page.reopen(error.what());
+        }
     }
 }
 } // namespace zenith

@@ -27,6 +27,11 @@ void Preview::set_source_size(int width, int height) {
 }
 Preview::~Preview() = default;
 bool Preview::focused() const { return SDL_GetKeyboardFocus() == impl_->window; }
+void Preview::title(const std::string& title) { ok(SDL_SetWindowTitle(impl_->window,title.c_str())); }
+void Preview::text_input(bool enabled) {
+    if (SDL_TextInputActive(impl_->window) != enabled)
+        ok(enabled ? SDL_StartTextInput(impl_->window) : SDL_StopTextInput(impl_->window));
+}
 void Preview::set_relative(bool enabled) { ok(SDL_SetWindowRelativeMouseMode(impl_->window, enabled)); }
 bool Preview::poll_event(SDL_Event& event) {
     if (!SDL_PollEvent(&event)) return false;

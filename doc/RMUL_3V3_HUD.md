@@ -17,6 +17,8 @@ RMUL 以控制度分胜负，首页不照搬他们的基地血条、自动切屏
 和两组 1、3、4、7 号血量映射为红／蓝。底栏由 `RobotDynamicStatus` 和静态上限驱动，
 补给余额来自 `GlobalLogisticsStatus`。
 
+非本机训练连接只接收数据，可以查看面板；赛前提交、兑换和驾驶仅在本机训练且席位匹配时开放。按 **F1** 可断开并重选席位。
+
 - **赛前选择**：高亮项是操作手的草稿，「裁判当前」来自 `RobotPerformanceSelectionSync`。
   点击「提交选择」才发送 `RobotPerformanceSelectionCommand`。回读不符时保留两者；提交不启动比赛。
 - **区内兑换**：只认本机的 6 号 `Buff`（可兑换允许发弹量）；不把远程补给标志或坐标当作区内资格。
@@ -42,7 +44,7 @@ HUD 字形，RK3566 和本机可执行文件都内置字形，无需运行时字
 
 ## 本机预览
 
-先启动 `ZenithTerminal`，再启动 `zenith_simulator` 或[录像回放发送器](VIDEO_PLAYBACK.md)。
+先启动 `ZenithTerminal`，将服务器改为 `127.0.0.1`，以蓝方 3 号进入训练，再启动 `zenith_simulator` 或[录像回放发送器](VIDEO_PLAYBACK.md)。
 MQTT 和 UDP 独立启动；无视频时裁判状态也能显示，只有视频时缺少的读数显示为 `--`。比赛中点击视频开始驾驶；Tab 按住查看血量，B 切换补给，
 Esc 先关面板，再释放鼠标，最后退出。面板中的点击只用于面板操作，不作为驾驶输入上行。
 

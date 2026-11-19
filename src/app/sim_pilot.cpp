@@ -22,9 +22,11 @@ unsigned movement(SDL_Scancode code) {
     }
 }
 } // namespace
-SimPilot::SimPilot(Preview& window, ui::InfantryHud& hud, int width, int height)
+SimPilot::SimPilot(Preview& window, ui::InfantryHud& hud, const ui::ConnectionSettings& config, int width, int height)
     : window_(window), hud_(hud), sx_(ui::canvas_width / width),
-      sy_(ui::canvas_height / height), focused_(window.focused()) {
+      sy_(ui::canvas_height / height), config_(config),
+      mqtt_("tcp://" + config.server + ":" + std::to_string(config.mqtt_port), std::to_string(config.robot_id)),
+      focused_(window.focused()) {
     mqtt_.start_consuming();
 }
 void SimPilot::set_video_size(int width, int height) {
@@ -58,7 +60,7 @@ void SimPilot::update_connection() {
                 if (!subscribing_->try_wait()) return;
                 subscribing_.reset();
                 online_ = true;
-                std::cout << "TELEMETRY READY 127.0.0.1:3333" << std::endl;
+                std::cout << "TELEMETRY READY " << config_.server << ':' << config_.mqtt_port << " id=" << config_.robot_id << std::endl;
             }
         } else if (online_ || subscribing_) {
             offline();
@@ -79,7 +81,7 @@ SimPilot::~SimPilot() {
             keys_ = 0;
             dx_ = dy_ = wheel_ = 0;
             left_ = right_ = middle_ = false;
-            publish();
+            if (config_.training()) publish();
             mqtt_.disconnect(1000)->wait_for(std::chrono::seconds(2));
         }
     } catch (const mqtt::exception& e) {
@@ -92,6 +94,19 @@ ui::PilotView SimPilot::view() const {
     if (!online_) return ui::PilotView::offline;
     return driving_ ? ui::PilotView::driving : ui::PilotView::pointer;
 }
+core::InfantrySnapshot SimPilot::session_state(Telemetry::Clock::time_point now) const {
+    auto state = telemetry_.snapshot(now);
+    state.selected_id = config_.robot_id;
+    state.read_only = !controls_enabled();
+    return state;
+}
+bool SimPilot::controls_enabled() const {
+    return config_.training() && telemetry_.matches_seat(config_.robot_id);
+}
+void SimPilot::send(const char* topic, const std::string& payload) {
+    if (!online_ || !controls_enabled()) return;
+    mqtt_.publish(topic, payload, 1, false);
+}
 void SimPilot::publish() {
     rm_client_up::KeyboardMouseControl msg;
     msg.set_keyboard_value(keys_);
@@ -103,7 +118,7 @@ void SimPilot::publish() {
     msg.set_right_button_down(right_);
     msg.set_mid_button_down(middle_);
     try {
-        mqtt_.publish("KeyboardMouseControl", msg.SerializeAsString(), 1, false);
+        send("KeyboardMouseControl", msg.SerializeAsString());
     } catch (const mqtt::exception&) {
         offline();
         return;
@@ -120,7 +135,8 @@ core::InfantrySnapshot SimPilot::flush() {
     while (mqtt_.try_consume_message(&message)) {
         if (message && online_) telemetry_.receive(message->get_topic(), message->get_payload_str(), now);
     }
-    auto state = telemetry_.snapshot(now);
+    auto state = session_state(now);
+    if (state.read_only && armed_) { armed_ = false; route(); }
     hud_.observe(state, now);
     if (state.respawning || state.alive == 2) {
         defeated_ = true;
@@ -213,11 +229,11 @@ bool SimPilot::handle(const SDL_Event& e) {
         } else if (e.button.button == SDL_BUTTON_LEFT) {
             const float x = e.button.x * sx_, y = e.button.y * sy_;
             hud_.move(x, y);
-            if (online_ && has_video_ && !defeated_ && stage_ == Stage::live && !armed_ && !panel() && e.button.down && hud_.over_video())
+            const auto now = Telemetry::Clock::now();
+            const auto state = session_state(now);
+            if (!state.read_only && online_ && has_video_ && !defeated_ && stage_ == Stage::live && !armed_ && !panel() && e.button.down && hud_.over_video())
                 armed_ = true;
             else {
-                const auto now = Telemetry::Clock::now();
-                const auto state = telemetry_.snapshot(now);
                 if (stage_ != state.stage) return true;
                 const auto cmd = hud_.match_mouse(e.button.down, state, now);
                 if (online_) {
@@ -226,12 +242,12 @@ bool SimPilot::handle(const SDL_Event& e) {
                             rm_client_up::RobotPerformanceSelectionCommand msg;
                             msg.set_chassis(cmd.chassis);
                             msg.set_shooter(cmd.shooter);
-                            mqtt_.publish("RobotPerformanceSelectionCommand", msg.SerializeAsString(), 1, false);
+                            send("RobotPerformanceSelectionCommand", msg.SerializeAsString());
                         } else if (cmd.kind == ui::MatchCommand::exchange) {
                             rm_client_up::CommonCommand msg;
                             msg.set_cmd_type(1); // RMUL supply-zone exchange, not remote replenishment.
                             msg.set_param(cmd.quantity);
-                            mqtt_.publish("CommonCommand", msg.SerializeAsString(), 1, false);
+                            send("CommonCommand", msg.SerializeAsString());
                         }
                     } catch (const mqtt::exception&) { offline(); }
                 }

@@ -1,6 +1,7 @@
 #pragma once
 #include <SDL3/SDL_events.h>
 #include "telemetry.hpp"
+#include <zenith/connection_page.hpp>
 #include <mqtt/async_client.h>
 #include <zenith/infantry_hud.hpp>
 #include <zenith/preview.hpp>
@@ -8,7 +9,7 @@
 namespace zenith {
 class SimPilot {
   public:
-    SimPilot(Preview& window, ui::InfantryHud& hud, int width, int height);
+    SimPilot(Preview& window, ui::InfantryHud& hud, const ui::ConnectionSettings& config, int width, int height);
     ~SimPilot();
     bool handle(const SDL_Event&); // false: close client
     core::InfantrySnapshot flush();
@@ -22,7 +23,11 @@ class SimPilot {
     core::Stage stage_{core::Stage::unknown};
     bool has_video_{}, defeated_{};
     float sx_, sy_;
-    mqtt::async_client mqtt_{"tcp://127.0.0.1:3333", "103"};
+    const ui::ConnectionSettings config_;
+    mqtt::async_client mqtt_;
+    core::InfantrySnapshot session_state(Telemetry::Clock::time_point now) const;
+    bool controls_enabled() const;
+    void send(const char* topic, const std::string& payload);
     mqtt::token_ptr connecting_, subscribing_;
     std::chrono::steady_clock::time_point retry_at_{};
     bool online_ = false;

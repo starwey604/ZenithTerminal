@@ -20,7 +20,7 @@ SDL 仅为 preview 开启 Wayland/X11 和 OpenGL；没有开启 SDL KMSDRM 或 V
 `zenith_ui` 仍只使用软件 renderer 画到显示模块提供的内存，不创建窗口。
 
 正式应用 CMake target 为 `zenith_terminal`；输出仍叫 `ZenithTerminal`，
-桌面 `native` 预设默认启用 DRM、SDL 预览与 VAAPI，无参数运行时打开 UDP 3334 接收窗口。
+桌面 `native` 预设默认启用 DRM、SDL 预览与 VAAPI，无参数运行打开连接设置；填 127.0.0.1 并点「进入训练」后才开始监听 UDP 3334。
 离线自检请显式使用 `--self-check`。
 
 ## 2. 将 VKMS 从桌面暂时释放

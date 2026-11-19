@@ -15,6 +15,9 @@ public:
                                        "RobotDynamicStatus", "GlobalLogisticsStatus",
                                        "RobotPerformanceSelectionSync", "RobotRespawnStatus", "Buff"};
     void receive(const std::string& topic, const std::string& payload, Clock::time_point now);
+    bool matches_seat(int id) const {
+        return last_[2] != Clock::time_point{} && robot_.has_robot_id() && robot_.robot_id() == static_cast<unsigned>(id);
+    }
     void disconnected() {
         last_.fill({});
         stale_session_ = received_;

@@ -121,6 +121,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND
 endif()
 
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND ZT_ENABLE_PREVIEW AND ZT_VIDEO_BACKEND STREQUAL "vaapi")
+    add_test(NAME connection-ui COMMAND "${CMAKE_BINARY_DIR}/app/connection_tests")
     add_test(NAME telemetry-unit COMMAND "${CMAKE_BINARY_DIR}/app/telemetry_tests")
 endif()
 

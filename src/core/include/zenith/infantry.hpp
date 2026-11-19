@@ -22,7 +22,8 @@ struct InfantrySnapshot {
     bool supply_available{}, supply_known{true};
     // Referee fields are unknown until their topic arrives; zero is a valid reading.
     int robot_id{-1}, current_round{-1}, total_rounds{-1}, result{-1}, reason{-1};
-    bool paused{};
+    int selected_id{-1};
+    bool read_only{}, paused{};
     int confirmed_chassis{-1}, confirmed_shooter{-1};
     int alive{-1}, respawn_progress{-1}, respawn_total{-1};
     bool respawning{}, just_respawned{};

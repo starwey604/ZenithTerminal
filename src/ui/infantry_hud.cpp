@@ -1,6 +1,5 @@
 #include <zenith/infantry_hud.hpp>
-#include "canvas.hpp"
-#include "hud_glyphs.hpp"
+#include "pixel_painter.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,12 +9,9 @@
 namespace zenith::ui {
 namespace {
 using core::Stage;
+using namespace pixel;
 constexpr float design_width = 1920, design_height = 1080;
 
-struct Box {
-    float x, y, w, h;
-    bool contains(float px, float py) const { return x <= px && px < x + w && y <= py && py < y + h; }
-};
 constexpr Box health{624,362,326,88}, power{970,362,326,88};
 constexpr Box cooling{624,521,326,88}, burst{970,521,326,88};
 constexpr Box start{624,682,672,68}, supply{1616,962,240,62}, close_supply{1694,838,162,50};
@@ -23,68 +19,6 @@ constexpr Box lots[]{{1396,742,135,54},{1550,742,135,54},{1704,742,152,54}};
 constexpr Box exchange{1396,838,268,50};
 constexpr Box top{36,30,1848,114}, bottom{36,942,1848,102};
 constexpr Box video{0,top.y + top.h,design_width,bottom.y - (top.y + top.h)};
-
-struct Color { Uint8 r, g, b; };
-constexpr Color navy{10,20,29}, panel{11,22,31}, card{20,39,52}, edge{44,68,83};
-constexpr Color ink{236,243,247}, muted{159,182,197}, mint{121,245,204};
-constexpr Color red{255,146,148}, blue{143,195,255}, amber{255,205,120};
-constexpr Color hover{34,66,74};
-
-const detail::PixelGlyph& glyph_for(Uint32 code) {
-    const auto it = std::ranges::lower_bound(detail::pixel_glyphs, code, {}, &detail::PixelGlyph::code);
-    if (it != std::end(detail::pixel_glyphs) && it->code == code) return *it;
-    return detail::pixel_glyphs['?' - ' ']; // All printable ASCII is present in order.
-}
-
-struct Painter {
-    detail::Canvas& canvas;
-    float sx, sy;
-    enum class Align { left, center, right };
-    std::vector<SDL_FRect> runs;
-
-    SDL_FRect pixels(Box b) const {
-        const float x = std::round(b.x * sx), y = std::round(b.y * sy);
-        return {x, y, std::round((b.x + b.w) * sx) - x, std::round((b.y + b.h) * sy) - y};
-    }
-    void fill(Box b, Color c, Uint8 alpha = 255) {
-        const auto r = pixels(b);
-        canvas.rect(r.x, r.y, r.w, r.h, c.r, c.g, c.b, alpha);
-    }
-    void outline(Box b, Color body, Color stroke = edge, Uint8 alpha = 255) {
-        fill(b, body, alpha);
-        fill({b.x,b.y,b.w,1}, stroke);
-        fill({b.x,b.y+b.h-1,b.w,1}, stroke);
-        fill({b.x,b.y+1,1,b.h-2}, stroke);
-        fill({b.x+b.w-1,b.y+1,1,b.h-2}, stroke);
-    }
-    void text(float x, float y, std::string_view s, int zoom = 2, Color c = ink, Align align = Align::left) {
-        auto walk = [s](auto visit) {
-            auto* cursor = s.data();
-            auto len = s.size();
-            while (const auto code = SDL_StepUTF8(&cursor, &len))
-                visit(glyph_for(code));
-        };
-        if (align != Align::left) {
-            int advance = 0;
-            walk([&](const auto& glyph) { advance += glyph.advance; });
-            x -= advance * zoom / (align == Align::center ? 2.0f : 1.0f);
-        }
-        runs.clear();
-        walk([&](const auto& glyph) {
-            for (int i = 0; i < glyph.run_count; ++i) {
-                const auto run = detail::pixel_runs[glyph.first_run + i];
-                const auto r = pixels({x + run.x * zoom, y + run.y * zoom,
-                                       static_cast<float>(run.width * zoom), static_cast<float>(zoom)});
-                if (r.w && r.h) runs.push_back(r);
-            }
-            x += glyph.advance * zoom;
-        });
-        canvas.glyph_runs(runs, c.r, c.g, c.b);
-    }
-    void centered(Box b, float y, std::string_view s, int zoom = 2, Color c = ink) {
-        text(b.x + b.w / 2, y, s, zoom, c, Align::center);
-    }
-};
 
 std::string clock_text(int seconds) {
     auto two = [](int n) { return (n < 10 ? "0" : "") + std::to_string(n); };
@@ -184,7 +118,7 @@ void InfantryHud::mouse_panel(bool down, Stage stage) {
 }
 
 bool InfantryHud::can_submit(const core::InfantrySnapshot& s) const {
-    if (feedback_ == Feedback::pending || s.telemetry != core::TelemetryStatus::fresh || s.paused)
+    if (s.read_only || feedback_ == Feedback::pending || s.telemetry != core::TelemetryStatus::fresh || s.paused)
         return false;
     if (s.stage == Stage::preparation)
         return s.confirmed_chassis > 0 && s.confirmed_shooter > 0 &&
@@ -204,7 +138,7 @@ MatchCommand InfantryHud::match_mouse(bool down, const core::InfantrySnapshot& s
         supply_ = target == Target::supply && !supply_;
         return {};
     }
-    if (feedback_ == Feedback::pending) return {};
+    if (s.read_only || feedback_ == Feedback::pending) return {};
     switch (target) {
     case Target::health: draft_chassis_ = 1; break;
     case Target::power: draft_chassis_ = 2; break;
@@ -268,6 +202,7 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
     p.runs.reserve(512);
     const auto hovered = hit(s.stage);
     auto button = [&](Box b, Target target, const char* label, bool selected = false, const char* note = nullptr, bool enabled = true) {
+        if (s.read_only && target != Target::supply && target != Target::close_supply) enabled = false;
         const bool hot = enabled && target == hovered;
         const bool held = hot && target == pressed_;
         const bool primary = enabled && (target == Target::start || target == Target::buy);
@@ -288,12 +223,14 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
     auto number = [](int value) { return value < 0 ? std::string("--") : std::to_string(value); };
     if (waiting_video) p.fill({0,0,design_width,design_height}, navy);
     p.outline(top, navy);
-    p.text(60,48,"ZENITH / RMUL 27",2,muted);
-    p.text(60,83,referee ? number(s.robot_id) + "  步兵" : "03  步兵",3);
+    p.text(60,48,referee ? "F1  连接设置" : "ZENITH / RMUL 27",2,muted);
+    const bool mismatch = referee && s.robot_id >= 0 && s.selected_id > 0 && s.robot_id != s.selected_id;
+    if (mismatch) p.text(60,89,"席位 " + number(s.selected_id) + " / 回报 " + number(s.robot_id),2,amber);
+    else p.text(60,83,referee ? number(s.robot_id < 0 ? s.selected_id : s.robot_id) + "  步兵" : "03  步兵",3);
     const bool fresh = s.telemetry == core::TelemetryStatus::fresh;
-    p.text(1860,49,!referee ? "本机练习 / 10 倍速" : fresh ? "裁判在线" :
+    p.text(1860,49,!referee ? "本机练习 / 10 倍速" : mismatch ? "身份不符 / 只读" : fresh ? "裁判在线" :
            s.telemetry == core::TelemetryStatus::waiting ? "等待裁判数据" : "裁判遥测过期",
-           2,referee && !fresh ? amber : muted,Painter::Align::right);
+           2,referee && (!fresh || mismatch) ? amber : muted,Painter::Align::right);
     const auto signal = video_frozen || waiting_video ? amber : mint;
     p.text(1860,90,waiting_video ? "未收到图传" : video_frozen ? "图传中断" : "图传正常",2,signal,Painter::Align::right);
 
@@ -334,7 +271,7 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
     p.fill({1205,959,2,66},edge);
     if (s.stage == Stage::live) {
         p.text(1240,referee ? 962 : 981,"按住 Tab  查看队伍血量",2,stats_visible(s.stage) ? mint : muted);
-        if (referee) p.text(1240,1000,pilot == PilotView::driving ? "WASD / 鼠标转向" :
+        if (referee) p.text(1240,1000,s.read_only ? "只读连接" : pilot == PilotView::driving ? "WASD / 鼠标转向" :
                    pilot == PilotView::offline ? "控制未连接" : pilot == PilotView::panel ? "面板操作" :
                    s.respawning || s.alive == 2 ? "驾驶已释放" : waiting_video ? "等待图传" : "点击画面开始驾驶",2,muted);
         button(supply,Target::supply,referee ? "B  查看补给" : "查看补给",supply_visible(s.stage));
@@ -361,7 +298,7 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
         button(cooling,Target::cooling,"冷却优先",shooter == 1,"上限 88 / 冷却 24/秒");
         button(burst,Target::burst,"爆发优先",shooter == 2,"上限 230 / 冷却 14/秒");
         p.fill({624,644,672,1},edge);
-        button(start,Target::start,!referee ? "确认并开始" : feedback_ == Feedback::pending ? "等待裁判回读" :
+        button(start,Target::start,!referee ? "确认并开始" : s.read_only ? "只读连接" : feedback_ == Feedback::pending ? "等待裁判回读" :
                "提交选择",false,nullptr,!referee || can_submit(s));
         if (referee) {
             const char* ch = s.confirmed_chassis == 1 ? "血量优先" : s.confirmed_chassis == 2 ? "功率优先" : "--";
@@ -423,7 +360,7 @@ void InfantryHud::draw(void* pixels, int width, int height, int pitch, const cor
             button(lots[0],Target::lot10,"10 发",quantity_ == 10);
             button(lots[1],Target::lot30,"30 发",quantity_ == 30);
             button(lots[2],Target::lot50,"50 发",quantity_ == 50);
-            const char* info = feedback_ == Feedback::pending ? "等待余额和余量更新" :
+            const char* info = s.read_only ? "只读连接" : feedback_ == Feedback::pending ? "等待余额和余量更新" :
                 feedback_ == Feedback::updated ? "余额和余量已更新" :
                 feedback_ == Feedback::unconfirmed ? "未确认，请核对余额和余量" :
                 feedback_ == Feedback::interrupted ? "连接中断，请核对余量" :

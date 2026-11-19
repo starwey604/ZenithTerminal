@@ -7,8 +7,9 @@ from pathlib import Path
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("font", "hud", "output"):
+    for name in ("font", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("sources", nargs="+", type=Path)
     args = parser.parse_args()
 
     bdf = args.font.read_text(encoding="utf-8")
@@ -16,7 +17,7 @@ def main():
         parser.exit(1, "HUD font is a Git LFS pointer. Run: git lfs pull --include='assets/fonts/*'\n")
 
     # HUD strings are UTF-8 source literals; numbers and units can be dynamic.
-    required = set(range(32, 127)) | {ord(c) for c in args.hud.read_text(encoding="utf-8") if not c.isascii()}
+    required = set(range(32, 127)) | {ord(c) for source in args.sources for c in source.read_text(encoding="utf-8") if not c.isascii()}
     ascent = int(bdf.split("\nFONT_ASCENT ", 1)[1].splitlines()[0])
     glyphs = {}
     for entry in bdf.split("\nSTARTCHAR ")[1:]:
