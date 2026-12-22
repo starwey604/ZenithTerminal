@@ -1,0 +1,12 @@
+diff --git a/.chips/rk3566_rk3568/rockchip_rk3566_radxa_zero_3e_zenith_defconfig b/.chips/rk3566_rk3568/rockchip_rk3566_radxa_zero_3e_zenith_defconfig
+index c0c0d2f..9176523 100644
+--- a/.chips/rk3566_rk3568/rockchip_rk3566_radxa_zero_3e_zenith_defconfig
++++ b/.chips/rk3566_rk3568/rockchip_rk3566_radxa_zero_3e_zenith_defconfig
+@@ -1,6 +1,6 @@
+ # ZenithTerminal ZERO 3E development image; preserve Radxa's FIT boot path.
+ RK_KERNEL_CFG_FRAGMENTS="rk3566_zenith_zero3e_slim.config"
+-RK_KERNEL_DTS_NAME="rk3566-radxa-zero-3e"
++RK_KERNEL_DTS_NAME="rk3566-radxa-zero-3e-zenith"
+ RK_PARAMETER="parameter-buildroot-fit.txt"
+ RK_USE_FIT_IMG=y
+ RK_BUILDROOT_BASE_CFG="rk3566_zenith"

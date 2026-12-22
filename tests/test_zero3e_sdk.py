@@ -101,6 +101,40 @@ class PatchStackTest(unittest.TestCase):
 
 
 class BringupOverlayTest(unittest.TestCase):
+    def test_can_init_with_and_without_hat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            for patch in sorted((ROOT / "patches/radxa-zero3e/buildroot").glob("*.patch")):
+                subprocess.run(["git", "apply", str(patch)], cwd=repo, check=True)
+            script = repo / "board/rockchip/zenith-zero3e/etc/init.d/S19can0"
+            self.assertEqual(script.stat().st_mode & 0o777, 0o755)
+            # Redirect sysfs to the fixture; never invoke ip on the host.
+            iface = repo / "can0"
+            script.write_text(script.read_text().replace("/sys/class/net/can0", str(iface)))
+            log = repo / "commands"
+            ip = repo / "ip"
+            ip.write_text('#!/bin/sh\necho "$*" >> "$LOG"\n[ "$*" != "$FAIL" ]\n')
+            ip.chmod(0o755)
+            down = "link set can0 down"
+            bitrate = "link set can0 type can bitrate 1000000 restart-ms 100"
+            up = "link set can0 txqueuelen 64 up"
+
+            def run(action, calls, *, fail="", warn=False):
+                log.write_text("")
+                result = subprocess.run([str(script), action], text=True, capture_output=True,
+                                        env={"PATH": tmp, "LOG": str(log), "FAIL": fail})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(log.read_text().splitlines(), calls)
+                self.assertEqual("warning:" in result.stderr, warn)
+
+            run("start", [], warn=True)
+            iface.mkdir()
+            run("start", [down, bitrate, up])
+            run("restart", [down, bitrate, up], fail=down)
+            run("start", [down, bitrate], fail=bitrate, warn=True)
+            run("start", [down, bitrate, up], fail=up, warn=True)
+            run("stop", [down])
+
     def test_project_gating_handles_vendor_exported_quotes(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "buildroot"

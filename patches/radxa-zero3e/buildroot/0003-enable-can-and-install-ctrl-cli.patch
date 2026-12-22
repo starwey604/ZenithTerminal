@@ -1,0 +1,53 @@
+diff --git a/board/rockchip/zenith-install-client.sh b/board/rockchip/zenith-install-client.sh
+index bf33336463..f3987de65a 100755
+--- a/board/rockchip/zenith-install-client.sh
++++ b/board/rockchip/zenith-install-client.sh
+@@ -3,6 +3,7 @@
+ set -eu
+ payload=${BASE_DIR:?}/zenith-payload
+ install -D -m 0755 "$payload/ZenithTerminal" "$1/usr/bin/ZenithTerminal"
++install -D -m 0755 "$payload/zenith_ctrl_cli" "$1/usr/bin/zenith_ctrl_cli"
+ install -D -m 0755 "$payload/S20zenith-terminal" "$1/etc/init.d/S20zenith-terminal"
+ mkdir -p "$1/usr/share/doc/ZenithTerminal"
+ cp -R "$payload/fonts" "$1/usr/share/doc/ZenithTerminal/"
+diff --git a/board/rockchip/zenith-zero3e/etc/init.d/S19can0 b/board/rockchip/zenith-zero3e/etc/init.d/S19can0
+new file mode 100755
+index 0000000000..ca3efa7682
+--- /dev/null
++++ b/board/rockchip/zenith-zero3e/etc/init.d/S19can0
+@@ -0,0 +1,23 @@
++#!/bin/sh
++# An unplugged or faulty HAT must not prevent HDMI or network startup.
++warn() { echo "S19can0: warning: $*" >&2; }
++
++case "$1" in
++	start|restart)
++		if [ ! -d /sys/class/net/can0 ]; then
++			warn "can0 absent; skipping Zero3EHat"
++		else
++			ip link set can0 down || true
++			ip link set can0 type can bitrate 1000000 restart-ms 100 &&
++				ip link set can0 txqueuelen 64 up ||
++				warn "could not configure or bring up can0"
++		fi
++		;;
++	stop)
++		if [ -d /sys/class/net/can0 ]; then
++			ip link set can0 down || warn "could not stop can0"
++		fi
++		;;
++	*) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
++esac
++exit 0
+diff --git a/configs/rockchip_rk3566_zenith_defconfig b/configs/rockchip_rk3566_zenith_defconfig
+index 598c6a018f..a39891033d 100644
+--- a/configs/rockchip_rk3566_zenith_defconfig
++++ b/configs/rockchip_rk3566_zenith_defconfig
+@@ -19,6 +19,7 @@ BR2_ROOTFS_POST_BUILD_SCRIPT="board/rockchip/common/post-build.sh board/rockchip
+ BR2_PACKAGE_DROPBEAR=y
+ BR2_PACKAGE_DROPBEAR_DISABLE_REVERSEDNS=y
+ BR2_PACKAGE_IPROUTE2=y
++BR2_PACKAGE_CAN_UTILS=y
+ BR2_PACKAGE_ETHTOOL=y
+ BR2_PACKAGE_IPERF3=y
+ BR2_PACKAGE_STRACE=y

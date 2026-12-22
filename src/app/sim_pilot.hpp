@@ -17,6 +17,8 @@ class SimPilot {
     core::InfantrySnapshot flush();
     void set_video_size(int width, int height);
     ui::PilotView view() const;
+    void set_external_panel(bool open);
+    bool driving() const { return driving_; }
 
   private:
     Mode mode_;
@@ -26,7 +28,7 @@ class SimPilot {
     ui::InfantryHud& hud_;
     Telemetry telemetry_;
     core::Stage stage_{core::Stage::unknown};
-    bool has_video_{}, defeated_{};
+    bool has_video_{}, defeated_{}, external_panel_{};
     float sx_, sy_;
     const ui::ConnectionSettings config_;
     mqtt::async_client mqtt_;

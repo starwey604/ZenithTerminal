@@ -39,8 +39,7 @@ def in_sysroot(root, path):
     return resolved
 
 
-def check(binary, sdk):
-    root = sdk / "aarch64-buildroot-linux-gnu/sysroot"
+def check_root(binary, root):
     header = readelf(binary, "-h")
     if not re.search(r"Machine:\s+AArch64", header):
         raise ValueError("application is not AArch64")
@@ -50,9 +49,9 @@ def check(binary, sdk):
         raise ValueError("unexpected dynamic loader")
     loader = in_sysroot(root, match[1])
     if not loader.is_file():
-        raise ValueError(f"loader missing from SDK: {match[1]}")
+        raise ValueError(f"loader missing from target root: {match[1]}")
     if not re.search(r"Machine:\s+AArch64", readelf(loader, "-h")):
-        raise ValueError("SDK loader is not AArch64")
+        raise ValueError("target loader is not AArch64")
     dynamic = readelf(binary, "-d")
     if re.search(r"\((?:RPATH|RUNPATH)\)", dynamic):
         raise ValueError("application contains RPATH/RUNPATH")
@@ -63,11 +62,11 @@ def check(binary, sdk):
             candidate = in_sysroot(root, f"{directory}/{name}")
             if candidate.is_file():
                 if not re.search(r"Machine:\s+AArch64", readelf(candidate, "-h")):
-                    raise ValueError(f"SDK library is not AArch64: {candidate}")
+                    raise ValueError(f"runtime library is not AArch64: {candidate}")
                 providers[name] = candidate
                 break
         else:
-            raise ValueError(f"dependency missing from SDK: {name}")
+            raise ValueError(f"dependency missing from target root: {name}")
 
     # Match each requested symbol version to the specific provider named by ELF.
     version_info = readelf(binary, "-V")
@@ -87,19 +86,22 @@ def check(binary, sdk):
         available[name] = set(re.findall(r"Name: (\S+)", definitions))
     for name, version in requirements:
         if version not in available.get(name, set()):
-            raise ValueError(f"SDK does not provide {name}: {version}")
+            raise ValueError(f"target does not provide {name}: {version}")
     print(f"ELF CHECK PASS: {binary}")
     print(f"  machine: AArch64; interpreter: {match[1]}; no RPATH/RUNPATH")
-    print(f"  SDK dependencies: {', '.join(libraries)}")
+    print(f"  runtime dependencies: {', '.join(libraries)}")
     print(f"  matched version requirements: {len(requirements)}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--sdk-root", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--sdk-root", type=Path)
+    source.add_argument("--rootfs", type=Path, help="runtime root extracted from the image")
     args = parser.parse_args()
     try:
-        check(args.binary.resolve(), args.sdk_root.resolve())
+        root = args.rootfs or args.sdk_root / "aarch64-buildroot-linux-gnu/sysroot"
+        check_root(args.binary.resolve(), root.resolve())
     except (ValueError, subprocess.CalledProcessError, OSError) as error:
         parser.exit(1, f"ELF CHECK FAIL: {error}\n")

@@ -8,6 +8,7 @@ VKMS 双 plane 预览，再接实际解码、网络和板端硬件；不提前�
 | CMake target | 职责与边界 |
 | --- | --- |
 | `zenith_core` | 客户端状态、连接状态、命令、遥测与状态转换；不依赖 MQTT/protobuf、MPP、VAAPI、DRM 设备。 |
+| `zenith_controller` | 六轴手柄运动学、达妙 MIT 协议、SocketCAN / mock 和 200 Hz 控制线程；UI 仅读取 core 中的控制器快照。 |
 | `zenith_backend` | 封装 BUAA API，转换内部模型，适配连接与回调；协议类型不进入 core。完整压缩 Access Unit 直接交给 video，core 只接状态与统计。 |
 | `zenith_video` | 压缩输入、解码接口、帧描述与资源生命周期；没有具体解码实现。当前为包含 NV12 拷贝和 HEVC 随机访问识别的静态库。 |
 | `zenith_video_file` | 桌面 HEVC MP4 → Annex-B AU，保留并重基循环时间戳；通过 FFmpeg libavformat 实现。 |
@@ -50,6 +51,37 @@ VAAPI 和 MPP 模式自动构建它。
 本机视频调试启用 DRM、preview 和 VAAPI；原 smoke 默认不启用视频。
 板端独立图传程序使用 mpp + DRM，不构建 preview。本机 SDL 预览需要窗口后端，板端不需要；
 两端都不让 SDL KMSDRM 争抢控制权。
+
+## 六轴手柄：独立调试
+
+本机运行 `build/native/bin/zenith_ctrl_cli --iface mock --duration 0.3`；板端使用已配置为
+1 Mbps 的 `can0`（Zero3EHat，SPI3 → MCP25625）。默认禁用电机，循环向每台电机发一帧，
+等待对应反馈（默认最多 650 µs）才轮到下一台。六台 DM-J4310 默认按电机号 1…6 对应模型
+关节下标 **0、2、1、3、4、5**；前三台从面向操作者的 +Z 侧看，由 12 点钟起顺时针编号。
+
+在 CAD 参考姿态下，运行 `--save-zero`，或在调试面板点击「设为电机零点」并在 3 秒内再次点击确认。
+控制器向六台电机分别发送达妙 `FF FF FF FF FF FF FF FE`，将当前位置设为电机闪存中的零位。
+关节角始终为 `joint_rad = sign * raw_position_rad`；按实物核对各轴 `sign`。设零不写配置文件。
+
+失能时直接发送 `0xFE`，下一轮继续失能。重力补偿时保持所选模式，按轮依次对六台电机
+发送失能（`0xFD`）、设零（`0xFE`）、使能（`0xFC`），随后按新角度恢复纯前馈。
+CLI 的发送成功提示表示六帧均已发出；电机未回包仍会告警，不代表已确认该电机写入闪存。
+
+配置按显式 `--config`、
+`ZT_CONTROLLER_CONFIG`、当前目录的 `controller.json`、`/etc/zenith/controller.json` 查找；
+自动查找无文件时使用内置默认值，本机默认路径为 `./controller.json`，板端为 `/etc/zenith/controller.json`。`--iface` 优先于 `ZT_CONTROLLER_IFACE`，其次是文件配置。
+台架换线时可在 `motors` 中重映射电机号、收发 CAN ID 和关节下标。每次未在时限内收到对应反馈都会计入
+`timeouts`；总线已连接时，在线指示按最后一次反馈的年龄判断（`watchdog_ms`，默认 80 ms）。
+配置文件可以只含要覆盖的字段，例如：
+
+```json
+{"interface_name":"can0", "gravity_scale":0.2, "cpu_core":3, "rt_priority":60}
+```
+
+`--mode gravity` 进入纯前馈重力补偿，位置、速度与两个增益均给零。快照中的
+`command_tau_nm` 是编码前请求值；超出 MIT 可表示范围时告警，线上只能表示对应端点。
+失联、驱动器错误与奇异裕度告警不切换模式。板端默认绑定 CPU 3，本机默认不绑核；
+CPU 隔离由操作系统配置，绑核本身不隔离其他任务。FIFO 调度权限不足时继续运行并告警。
 
 ## 推进顺序与验收
 

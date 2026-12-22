@@ -1,0 +1,33 @@
+#!/bin/sh
+# Local HDMI connection page; rcS must be free to continue to S40network.
+program=/usr/bin/ZenithTerminal
+pidfile=/run/zenith-terminal.pid
+
+running() {
+    read -r pid < "$pidfile" && [ "$(readlink "/proc/$pid/exe")" = "$program" ]
+}
+
+start() {
+    [ ! -f "$pidfile" ] || ! running || return 0
+    "$program" </dev/null >/dev/null 2>/run/zenith-terminal.err &
+    echo "$!" > "$pidfile"
+}
+
+stop() {
+    if [ -f "$pidfile" ] && running; then
+        kill -TERM "$pid" || return 1
+        for n in 1 2 3 4 5; do
+            running || break
+            sleep 1
+        done
+        if running; then echo "ZenithTerminal has not stopped" >&2; return 1; fi
+    fi
+    rm -f "$pidfile"
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart) stop && start ;;
+    *) echo "Usage: $0 {start|stop|restart}" >&2; exit 2 ;;
+esac

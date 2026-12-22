@@ -16,21 +16,35 @@ SDK=/home/ww/codings/sdks/radxa-rk356x-linux6.1-rkr4
 有其他修改、只应用了一部分补丁或存在同名未跟踪文件时会停止。
 其他路径的本地修改不被覆盖，也不自动收进补丁。
 
-已经应用第一版（`device/rockchip` 只有 0001–0003）的 SDK，在确认板级文件没有
-自行修改后，可单独补上 0004，再正常应用整套补丁。干净 SDK 不需要这一步：
+从已经应用旧补丁的 SDK 升级时，先核对已有补丁及涉及文件的本地修改，只按序补上
+缺少的增量。下面适用于上一版 HDMI 固件（已应用 buildroot 0001–0002、
+device-rockchip 0001–0004、kernel-6.1 0001、u-boot 0001）；干净检出直接用上面的入口。
 
 ```bash
-patch="$PWD/patches/radxa-zero3e/device-rockchip/0004-select-zero3e-slim-kernel-fragment.patch"
-git -C "$SDK/device/rockchip" apply --check "$patch" &&
-git -C "$SDK/device/rockchip" apply "$patch" &&
-./tools/zero3e-sdk apply "$SDK"
+(
+  set -e
+  P="$PWD/patches/radxa-zero3e"
+  for pair in 'buildroot buildroot/0003' 'device/rockchip device-rockchip/0005' 'kernel-6.1 kernel-6.1/0002'; do
+    read -r repo prefix <<< "$pair"
+    git -C "$SDK/$repo" apply --check "$P"/"$prefix"-*.patch
+    git -C "$SDK/$repo" apply "$P"/"$prefix"-*.patch
+  done
+  ./tools/zero3e-sdk check "$SDK"
+)
 ```
+
+更早的 SDK 若仅应用 buildroot 0001 或 device-rockchip 0001–0003，先分别核对并补上
+`buildroot/0002-install-main-client.patch` 或 `device-rockchip/0004-select-zero3e-slim-kernel-fragment.patch`。
 
 ## 当前补丁
 
 - `buildroot/0001-*`：新增 `rockchip_rk3566_zenith_defconfig`、静态网络与
   Dropbear 配置，以及仅对该 defconfig 生效的后处理；原厂 rootfs 和 recovery
   配置不变。
+- `buildroot/0002-*`：只给上述主 rootfs 添加安装钩子；由 `tools/zero3e-build` 交叉编译并提供安装文件。
+- `buildroot/0003-*`：加入 can-utils 和 `/usr/bin/zenith_ctrl_cli`。主系统在 HDMI 客户端之前
+  运行 `S19can0`，使用 iproute2 设置 1 Mbps、100 ms 总线关闭重启延迟和 64 帧发送队列。
+  未插 HAT 或配置失败时只报警，继续启动。
 - `device-rockchip/0001-*`：新增 ZERO 3E Zenith 板级配置，选择上述 rootfs，
   固化主机名，关闭 Wi-Fi/蓝牙、USB gadget、输入事件及 async-commit 用户空间服务。
 - `device-rockchip/0002-*`：修复构建 hook 的失败返回码和 init 阶段错误传播。
@@ -39,10 +53,30 @@ git -C "$SDK/device/rockchip" apply "$patch" &&
 - `device-rockchip/0003-*`：让内核、主 rootfs 和 recovery 构建使用相同的
   `RK_BUILD_JOBS` 并发限制；未设置时保留厂商默认行为。
 - `device-rockchip/0004-*`：只为 ZERO 3E Zenith 板级配置设置 `RK_KERNEL_CFG_FRAGMENTS`。
+- `device-rockchip/0005-*`：让 Zenith 板级配置选用 `rk3566-radxa-zero-3e-zenith.dts`。
 - `kernel-6.1/0001-*`：新增这个配置片段，关闭 Wi-Fi、蓝牙、CAN、TV/DVB、广播/SDR 和
   SATA/NVMe；保留 HDMI、USB 主机/键鼠、MPP 和 recovery 所需的 USB 功能。
+- `kernel-6.1/0002-*`：在裁剪配置上恢复所需的 SocketCAN、SPI 和 MCP251x 驱动，
+  启用全动态时钟；新增 Zenith 设备树和 DTB 构建目标，原厂 3E DTS 保持不变。
 
-厂商 defconfig、设备树和内核源码未改动。Radxa 源码覆盖清单继续由
+### Zero3EHat V1.0 接线与启动参数
+
+内核通过 `microchip,mcp25625` 匹配 U1。SPI3 的默认和高速状态都选 M1：
+19/MOSI = GPIO4_C3，21/MISO = GPIO4_C5，23/SCLK = GPIO4_C2，24/CS0 = GPIO4_C6。
+22/INT = GPIO3_C1，由设备树指定低电平触发；这五个引脚在原厂 3E 的启用节点中无冲突。
+晶振为 16 MHz，SPI 上限为 10 MHz。RESET 已上拉、STBY 已接地，两路供电常开，
+无需复位 GPIO 或可控 regulator。SoC 的 `can0:` 标签已由禁用的片内控制器占用；
+HAT 节点为 `hat_can: can@0`，Linux 给首个注册的 CAN 网络接口命名为 `can0`。
+
+`rk3568-linux.dtsi` 提供串口和根分区参数。Zenith DTS 原样保留这些参数，在末尾增加
+`isolcpus=3 nohz_full=3 rcu_nocbs=3`，为 200 Hz 控制线程留出 CPU 3。
+厂商 `mk-fitimage.sh` 将所选 DTB 嵌入 boot FIT；Rockchip U-Boot 的
+`board_fdt_chosen_bootargs()` 将该 DTB 的参数与环境、分区等参数合并，再写回
+`/chosen/bootargs`。上板后用 `cat /proc/cmdline`、`cat /sys/devices/system/cpu/isolated`
+和 `ip -details link show can0` 核对实际启动状态。
+[固定基线补丁、DTB、交叉构建与离线测试记录](../../doc/evidence/zero3e-phase3-validation-2026-12-10.txt)。
+
+Radxa 源码覆盖清单继续由
 `sdk/radxa-zero3e/local-manifest.xml` 管理，内核补丁基线与固定源码清单一致。
 
 ## 将后续 SDK 修改带回仓库
@@ -53,6 +87,7 @@ git -C "$SDK/device/rockchip" apply "$patch" &&
 ```bash
 ./tools/zero3e-sdk export "$SDK" --project buildroot \
   --path configs/rockchip_rk3566_zenith_defconfig \
+  --path board/rockchip/zenith-install-client.sh \
   --path board/rockchip/zenith-zero3e \
   --path board/rockchip/common/overlays/90-zenith-zero3e \
   --output /tmp/zero3e-buildroot-replacement.patch

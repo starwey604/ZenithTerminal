@@ -13,7 +13,10 @@ cd /home/ww/codings/ZenithTerminal
 ```
 
 入口先检查并应用本仓库补丁，再在 `zt-sdk-ubuntu2204` 容器中选择专用板级配置，
-调用原有 `build.sh all` 完成 loader、内核、rootfs、recovery、分区镜像和
+在该配置的 Buildroot 输出中准备 MPP、libdrm 和 sysroot。宿主机用已有的
+`rk3566-clang` CMake 工具链交叉编译 HDMI/MPP 客户端和 `zenith_ctrl_cli`，分别检查 AArch64 ELF。
+仅主 rootfs 的后处理安装这两个程序、字体许可和 BusyBox 启动脚本；缺产物会中止构建。
+厂商 `build.sh all` 仍负责 loader、内核、rootfs、recovery、分区镜像和
 `update.img` 打包。失败返回非零，日志保存在
 `build/zero3e-firmware/logs/`。完整步骤不调用 `cleanall`。
 
@@ -46,7 +49,7 @@ Python 2。SDK 的生成工具也必须在该 Ubuntu 容器内编译。此次迁
 | Buildroot | `rockchip_rk3566_zenith_defconfig` |
 | Buildroot 输出 | `buildroot/output/rockchip_rk3566_zenith/` |
 | 内核 | `rockchip_linux_defconfig` + `rk3566_zenith_zero3e_slim.config`；主系统和 recovery 共用 |
-| 设备树 | `rk3566-radxa-zero-3e.dts` |
+| 设备树 | `rk3566-radxa-zero-3e-zenith.dts`（包含原厂 3E DTS） |
 | 启动格式 | 厂商 FIT，保留 recovery |
 | 固件目录 | `output/firmware/`，SDK 的 `rockdev/` 链接到此处 |
 
@@ -54,11 +57,15 @@ Python 2。SDK 的生成工具也必须在该 Ubuntu 容器内编译。此次迁
 新系统开发优先显式指定新固件的 `buildroot/output/rockchip_rk3566_zenith/host`，
 避免以后两套配置演进后误用 sysroot。
 
-主系统保留 glibc/C++、BusyBox init、eudev、Dropbear、iproute2、ethtool、iperf3、
+主系统保留 glibc/C++、BusyBox init、eudev、Dropbear、iproute2、can-utils、ethtool、iperf3、
 strace、procps、lrzsz、libdrm/modetest、MPP 测试与 RGA。去掉 Chromium/Weston、
 Qt、摄像头/GStreamer、音频、无线用户空间和 USB gadget 服务，只生成 ext4 主 rootfs。
 不启动会修改 DRM 状态的 async-commit 服务，给应用保留直接 KMS 控制权。
-镜像不预装或自启动 ZenithTerminal；需要时在启动后通过 SSH 部署。
+主系统由 BusyBox 依次运行 `S10udev`、`S19can0`、`S20zenith-terminal`、`S40network`。
+`S19can0` 将 HAT 的 CAN 接口设为 1 Mbps，无 HAT 时告警后继续。
+`S20zenith-terminal` 在后台无参数启动 `/usr/bin/ZenithTerminal`，连接页不等待网线、MQTT 或图传。
+启动错误保存在 `/run/zenith-terminal.err`；可从串口或 SSH 执行
+`/etc/init.d/S20zenith-terminal restart`，无需重启整板。退出程序不会反复拉起。
 
 ```bash
 # 只生成配置；或修复失败原因后重跑对应阶段
@@ -69,6 +76,8 @@ Qt、摄像头/GStreamer、音频、无线用户空间和 USB gadget 服务，�
 ./tools/zero3e-build firmware
 ```
 
+只更新客户端时，在已有配套 loader/内核和 recovery 的 SDK 上依次运行 `rootfs`、
+`firmware`：前者与 `all` 走同一交叉编译步骤，后者只打包已有分区，保留 recovery。
 rootfs/recovery 阶段需要已构建的 loader/内核。修改 rootfs 后还要运行 `firmware`
 重新打包；只重建 rootfs 不会更新旧的 `update.img`。首次验证完成后，如要再次检查
 整套入口，仍使用 `all`。更换 libc、工具链或删除已构建的软件包时使用新的输出目录，
@@ -83,7 +92,8 @@ python3 tools/check-zero3e-firmware.py --sdk-root "$SDK" \
 ```
 
 检查工具使用 `debugfs` 只读查看 ext4 中的网络、主机名、串口 shell、Dropbear 服务和
-实际 AArch64 程序，同时检查 FIT/Rockchip 包头、必需镜像及裁剪后的 Buildroot 配置。
+实际 AArch64 程序。它解包 `update.img` 核对 boot、rootfs 与 recovery，并读取 boot FIT 所选 DTB 的 MCP25625 节点与 CPU 3 隔离参数。
+它还检查启动脚本内容和执行权限，用镜像自己的运行库核对两个程序的加载器和符号版本，以及客户端的 MPP/DRM 依赖。
 宿主机没有 `debugfs` 时，可在同一 Ubuntu 容器中运行该命令。
 
 **`update.img` 是 Rockchip 升级包，不是可直接 `dd` 的 SD 整盘镜像。**
@@ -112,8 +122,8 @@ ssh root@192.168.77.3
 **任何能连接 SSH 端口的人都能获得 root 权限。** 此配置仅用于隔离的直连开发网络，
 不要把该镜像接入公共或不受信任的网络。串口仍保留厂商的直接 root 恢复 shell。
 
-每版固件上板后，先验串口、SD 启动和直连 SSH，再部署程序运行
-`zenith_self_check`。显示用 DRM 探测和实际出图验收，MPP 用短片实际解码；
+首次验收此版本时，接 HDMI 和 USB 键鼠、先不插网线冷启动：应直接出现可编辑的连接页。
+再接线验证遥测和图传。显示用 DRM 探测和实际出图验收，MPP 用短片实际解码；
 键鼠通过 USB Hub 插拔并检查输入事件，recovery 检查启动和维护介质识别。
 
 补丁维护、应用、导出及冲突处理见 [SDK 补丁说明](../patches/radxa-zero3e/README.md)。
@@ -168,3 +178,13 @@ Buildroot 配置未改动，`rootfs.img` 是重新生成的 ext4 镜像。raw SD
 从实际 FIT 提取核对了内核配置；boot 和 recovery 使用相同内核，各自 DTB 与首版逐字节
 一致，recovery 的文件清单不变。整盘镜像的 GPT 和源内容对照通过。裁剪版尚未上板，
 HDMI 实际出图、USB 键鼠、MPP 解码和 recovery 启动留待备用 SD 卡验收。
+
+## 2026-11-19 主系统集成验收
+
+用 `rootfs`、`firmware` 两阶段生成并解包升级包，主 rootfs 为 55,066,624 字节，
+升级包为 167,101,002 字节。镜像中客户端与本次交叉构建产物一致；
+启动脚本位于 udev 与网络之间，打包的 recovery 与上一版裁剪固件逐字节相同。
+[镜像检查记录](evidence/zero3e-hdmi-firmware-2026-11-19.json)。
+
+整盘文件：`build/zero3e-firmware/zenith-zero3e-hdmi-sd.img`。本轮仅生成和检查镜像，
+未写卡。断网冷启动实际出图留待备用卡验收。

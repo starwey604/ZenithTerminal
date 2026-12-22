@@ -1,0 +1,23 @@
+{
+  "sdk": "/home/ww/codings/sdks/radxa-rk356x-linux6.1-rkr4",
+  "kernel_release": "6.1.84",
+  "board_ip": "192.168.77.3/24",
+  "hostname": "zenith-zero3e",
+  "ssh_auth": "none (empty root password, Dropbear -B)",
+  "hdmi_client": "/usr/bin/ZenithTerminal (AArch64, DRM + MPP)",
+  "startup": "S10udev -> S20zenith-terminal -> S40network",
+  "package_check": "rootfs and recovery extracted from update.img match the partition images",
+  "images_bytes": {
+    "MiniLoaderAll.bin": 481728,
+    "uboot.img": 4194304,
+    "boot.img": 37118464,
+    "recovery.img": 46388224,
+    "rootfs.img": 55066624,
+    "oem.img": 18800640,
+    "userdata.img": 4509696,
+    "misc.img": 49152,
+    "update.img": 167101002
+  },
+  "image_inspection": "PASS",
+  "board_boot": "not tested"
+}

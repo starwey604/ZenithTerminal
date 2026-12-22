@@ -17,27 +17,54 @@ LOG="$ROOT/build/zero3e-firmware/logs/$(date +%Y%m%d-%H%M%S)-$ACTION.log"
 echo "Log: $LOG"
 # Also bound CPU affinity for auxiliary tools that derive jobs from nproc.
 CPUS=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$JOBS")
-distrobox enter --name "$CONTAINER" --no-tty -- \
-    taskset -c "$CPUS" bash -c '
-        set -euo pipefail
-        export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-        export RK_BUILD_JOBS="$3"
-        unset LD_LIBRARY_PATH
-        cd "$1"
-        board=rockchip_rk3566_radxa_zero_3e_zenith_defconfig
-        ./build.sh "$board"
-        grep -qx '\''RK_BUILDROOT_BASE_CFG="rk3566_zenith"'\'' output/.config
-        if [[ $2 == configure ]]; then
-            make -C buildroot O="$1/buildroot/output/rockchip_rk3566_zenith" \
-                rockchip_rk3566_zenith_defconfig
-        else
-            ./build.sh "$2"
+br="$SDK/buildroot/output/rockchip_rk3566_zenith"
+vendor() {
+    distrobox enter --name "$CONTAINER" --no-tty -- taskset -c "$CPUS" \
+        env -u LD_LIBRARY_PATH PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+        RK_BUILD_JOBS="$JOBS" bash -ec 'cd "$1"; shift; exec "$@"' vendor "$SDK" "$@"
+}
+
+build() {
+    vendor ./build.sh rockchip_rk3566_radxa_zero_3e_zenith_defconfig </dev/null
+    grep -qx 'RK_BUILDROOT_BASE_CFG="rk3566_zenith"' "$SDK/output/.config"
+    case "$ACTION" in
+        configure|rootfs|all)
+            vendor make -C buildroot O="$br" rockchip_rk3566_zenith_defconfig </dev/null
+            [[ $ACTION != configure ]] || return 0 ;;
+    esac
+    if [[ $ACTION == all || $ACTION == rootfs ]]; then
+        # MPP pulls in libdrm and installs its development files in this board's sysroot.
+        vendor make -C buildroot O="$br" BR2_JLEVEL="$JOBS" rockchip-mpp </dev/null
+        local app="$ROOT/build/zero3e-zenith-clang" payload="$br/zenith-payload"
+        # Never reuse an ExternalProject dependency cache from a different toolchain.
+        if [[ -f "$app/CMakeCache.txt" ]] && ! grep -Fqx "ZT_RK_SDK_ROOT:PATH=$br/host" "$app/CMakeCache.txt"; then
+            app="$br/zenith-cmake"
         fi
-    ' zero3e-build "$SDK" "$ACTION" "$JOBS" 2>&1 | tee "$LOG"
+        (cd "$ROOT"; cmake --preset rk3566-clang -B "$app" \
+            -DZT_RK_SDK_ROOT="$br/host" -DZT_VIDEO_BACKEND=mpp -DZT_ENABLE_DRM=ON \
+            -DZT_ENABLE_PREVIEW=OFF -DZT_BUILD_JOBS="$JOBS")
+        cmake --build "$app" --target ZenithTerminal zenith_ctrl_cli
+        for binary in ZenithTerminal zenith_ctrl_cli; do
+            python3 "$ROOT/tools/check-rk-elf.py" "$app/bin/$binary" --sdk-root "$br/host"
+        done
+        install -d "$payload"
+        install -m 0755 "$app/bin/ZenithTerminal" "$app/bin/zenith_ctrl_cli" \
+            "$ROOT/sdk/radxa-zero3e/S20zenith-terminal" "$payload/"
+        cp -R "$app/install/share/doc/ZenithTerminal/fonts" "$payload/"
+    fi
+    vendor ./build.sh "$ACTION"
+}
+# Keep errexit active inside build(), and propagate its exit status through tee.
+build 2>&1 | tee "$LOG"
 if [[ $ACTION == all || $ACTION == firmware || $ACTION == updateimg ]]; then
+    expect=()
+    if [[ $ACTION == all ]]; then
+        expect=(--expected-client "$br/zenith-payload/ZenithTerminal"
+                --expected-ctrl-cli "$br/zenith-payload/zenith_ctrl_cli")
+    fi
     test -s "$SDK/output/firmware/update.img"
     distrobox enter --name "$CONTAINER" --no-tty -- \
-        python3 "$ROOT/tools/check-zero3e-firmware.py" --sdk-root "$SDK" \
+        python3 "$ROOT/tools/check-zero3e-firmware.py" --sdk-root "$SDK" "${expect[@]}" \
         --report "$ROOT/build/zero3e-firmware/report.json" 2>&1 | tee -a "$LOG"
     echo "Firmware: $SDK/output/firmware/update.img"
 fi

@@ -16,14 +16,17 @@ inline void ok(bool success) {
 // before being written. No SDL window and no ownership of DRM pixels.
 class Canvas {
 public:
-    Canvas(void* pixels, int width, int height, int pitch)
+    enum class Background { clear, preserve };
+    Canvas(void* pixels, int width, int height, int pitch, Background background = Background::clear)
         : surface_(SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_ARGB8888, pixels, pitch), SDL_DestroySurface),
           renderer_(surface_ ? SDL_CreateSoftwareRenderer(surface_.get()) : nullptr, SDL_DestroyRenderer),
           sx_(width / canvas_width), sy_(height / canvas_height) {
         ok(renderer_ != nullptr);
         ok(SDL_SetRenderDrawBlendMode(renderer_.get(), SDL_BLENDMODE_NONE));
-        ok(SDL_SetRenderDrawColor(renderer_.get(), 0, 0, 0, 0));
-        ok(SDL_RenderClear(renderer_.get()));
+        if (background == Background::clear) {
+            ok(SDL_SetRenderDrawColor(renderer_.get(), 0, 0, 0, 0));
+            ok(SDL_RenderClear(renderer_.get()));
+        }
         ok(SDL_SetRenderScale(renderer_.get(), sx_, sy_));
     }
 

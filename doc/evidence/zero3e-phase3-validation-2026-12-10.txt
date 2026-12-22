@@ -1,0 +1,196 @@
+Phase 3 | Zero3EHat V1.0 | offline validation
+Temporary checkouts (git rev-parse HEAD):
+buildroot 6982a513fe9405d133d62528061a99b386d68c53
+device/rockchip d064c6c075f3b93ef41ed999993fd8d01eed9cfa
+kernel-6.1 af558fa36b0a7fcd293ec7a8e8912b7fc8c25aef
+u-boot 840f624d1d6838fce87bd772128b08e649c7b152
+
+$ ./tools/zero3e-sdk check /tmp/zero3e-phase3.Kg0zB9/sdk
+buildroot: ready (3 patches)
+device/rockchip: ready (5 patches)
+kernel-6.1: ready (2 patches)
+u-boot: ready (1 patches)
+
+$ ./tools/zero3e-sdk apply /tmp/zero3e-phase3.Kg0zB9/sdk
+buildroot: applied (3 patches)
+device/rockchip: applied (5 patches)
+kernel-6.1: applied (2 patches)
+u-boot: applied (1 patches)
+
+$ ./tools/zero3e-sdk check /tmp/zero3e-phase3.Kg0zB9/sdk
+buildroot: applied (3 patches)
+device/rockchip: applied (5 patches)
+kernel-6.1: applied (2 patches)
+u-boot: applied (1 patches)
+
+$ dtc --version
+Version: DTC v1.8.1
+In /tmp/zero3e-phase3.Kg0zB9/sdk/kernel-6.1:
+$ cpp -nostdinc -I include -undef -D__DTS__ -x assembler-with-cpp arch/arm64/boot/dts/rockchip/rk3566-radxa-zero-3e-zenith.dts > /tmp/zero3e-phase3.Kg0zB9/zenith.pp.dts
+$ dtc -@ -I dts -O dtb -o /tmp/zero3e-phase3.Kg0zB9/zenith.dtb /tmp/zero3e-phase3.Kg0zB9/zenith.pp.dts
+arch/arm64/boot/dts/rockchip/rk356x.dtsi:1945.21-1983.4: Warning (avoid_unnecessary_addr_size): /dsi@fe060000: unnecessary #address-cells/#size-cells without "ranges", "dma-ranges" or child "reg" or "ranges" property
+arch/arm64/boot/dts/rockchip/rk356x.dtsi:1985.21-2023.4: Warning (avoid_unnecessary_addr_size): /dsi@fe070000: unnecessary #address-cells/#size-cells without "ranges", "dma-ranges" or child "reg" or "ranges" property
+arch/arm64/boot/dts/rockchip/rk356x.dtsi:1315.28-1324.4: Warning (unique_unit_address): /video-codec@fdea0400: duplicate unit-address (also used in node /vdpu@fdea0400)
+arch/arm64/boot/dts/rockchip/rk356x.dtsi:1753.26-1758.4: Warning (unique_unit_address): /uio@fe010000: duplicate unit-address (also used in node /ethernet@fe010000)
+arch/arm64/boot/dts/rockchip/rk356x.dtsi:2462.32-2484.4: Warning (unique_unit_address): /nand-controller@fe330000: duplicate unit-address (also used in node /nandc@fe330000)
+arch/arm64/boot/dts/rockchip/rk356x.dtsi:3417.27-3431.4: Warning (unique_unit_address): /phy@fe850000: duplicate unit-address (also used in node /mipi-dphy@fe850000)
+arch/arm64/boot/dts/rockchip/rk356x.dtsi:3433.27-3447.4: Warning (unique_unit_address): /phy@fe860000: duplicate unit-address (also used in node /mipi-dphy@fe860000)
+arch/arm64/boot/dts/rockchip/rk356x.dtsi:430.24-433.5: Warning (unique_unit_address): /reserved-memory/drm-logo@0: duplicate unit-address (also used in node /reserved-memory/drm-cubic-lut@0)
+arch/arm64/boot/dts/rockchip/rk356x.dtsi:2575.41-2578.5: Warning (unique_unit_address): /otp@fe38c000/npu-tsadc-trim-h@31: duplicate unit-address (also used in node /otp@fe38c000/tsadc-trim-base-frac@31)
+Exit: 0. Stock DTS compiled with the same flags: identical diagnostics.
+$ dtc -I dtb -O dts -o /tmp/zero3e-phase3.Kg0zB9/zenith.dts /tmp/zero3e-phase3.Kg0zB9/zenith.dtb
+/tmp/zero3e-phase3.Kg0zB9/zenith.dts: Warning (avoid_unnecessary_addr_size): /dsi@fe060000: unnecessary #address-cells/#size-cells without "ranges", "dma-ranges" or child "reg" or "ranges" property
+/tmp/zero3e-phase3.Kg0zB9/zenith.dts: Warning (avoid_unnecessary_addr_size): /dsi@fe070000: unnecessary #address-cells/#size-cells without "ranges", "dma-ranges" or child "reg" or "ranges" property
+/tmp/zero3e-phase3.Kg0zB9/zenith.dts: Warning (unique_unit_address): /video-codec@fdea0400: duplicate unit-address (also used in node /vdpu@fdea0400)
+/tmp/zero3e-phase3.Kg0zB9/zenith.dts: Warning (unique_unit_address): /uio@fe010000: duplicate unit-address (also used in node /ethernet@fe010000)
+/tmp/zero3e-phase3.Kg0zB9/zenith.dts: Warning (unique_unit_address): /nand-controller@fe330000: duplicate unit-address (also used in node /nandc@fe330000)
+/tmp/zero3e-phase3.Kg0zB9/zenith.dts: Warning (unique_unit_address): /phy@fe850000: duplicate unit-address (also used in node /mipi-dphy@fe850000)
+/tmp/zero3e-phase3.Kg0zB9/zenith.dts: Warning (unique_unit_address): /phy@fe860000: duplicate unit-address (also used in node /mipi-dphy@fe860000)
+/tmp/zero3e-phase3.Kg0zB9/zenith.dts: Warning (unique_unit_address): /reserved-memory/drm-logo@0: duplicate unit-address (also used in node /reserved-memory/drm-cubic-lut@0)
+/tmp/zero3e-phase3.Kg0zB9/zenith.dts: Warning (unique_unit_address): /otp@fe38c000/npu-tsadc-trim-h@31: duplicate unit-address (also used in node /otp@fe38c000/tsadc-trim-base-frac@31)
+Exit: 0.
+
+Decoded DTB (selected lines):
+	spi3: spi@fe640000 {
+		compatible = "rockchip,rk3568-spi", "rockchip,rk3066-spi";
+		reg = <0x00 0xfe640000 0x00 0x1000>;
+		interrupts = <0x00 0x6a 0x04>;
+		clocks = <0x24 0x158 0x24 0x157>;
+		clock-names = "spiclk", "apb_pclk";
+		dmas = <0x44 0x1a 0x44 0x1b>;
+		dma-names = "tx", "rx";
+		pinctrl-names = "default", "high_speed";
+		pinctrl-0 = <0xdf 0xe0>;
+		pinctrl-1 = <0xe1 0xe0>;
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		num-cs = <0x01>;
+		status = "okay";
+		phandle = <0x198>;
+
+		hat_can: can@0 {
+			compatible = "microchip,mcp25625";
+			reg = <0x00>;
+			spi-max-frequency = <0x989680>;
+			clocks = <0xe2>;
+			pinctrl-names = "default";
+			pinctrl-0 = <0xe3>;
+			interrupt-parent = <0x80>;
+			interrupts = <0x11 0x08>;
+			phandle = <0x199>;
+		};
+	};
+		gpio3: gpio@fe760000 {
+			compatible = "rockchip,gpio-bank";
+			reg = <0x00 0xfe760000 0x00 0x100>;
+			interrupts = <0x00 0x24 0x04>;
+			clocks = <0x24 0x167 0x24 0x168>;
+			gpio-controller;
+			#gpio-cells = <0x02>;
+			interrupt-controller;
+			#interrupt-cells = <0x02>;
+			gpio-line-names = "", "PIN_11", "PIN_13", "PIN_12", "PIN_35", "PIN_40", "PIN_38", "PIN_36", "PIN_15", "PIN_16", "PIN_18", "PIN_29", "PIN_31", "", "", "", "", "PIN_22", "PIN_32", "PIN_33", "PIN_7", "", "", "", "", "", "", "", "", "", "", "";
+			phandle = <0x80>;
+		};
+			mcp25625_int: mcp25625-int {
+				rockchip,pins = <0x03 0x11 0x00 0x10c>;
+				phandle = <0xe3>;
+			};
+	chosen: chosen {
+		bootargs = "earlycon=uart8250,mmio32,0xfe660000 console=ttyFIQ0 root=PARTUUID=614e0000-0000 rw rootwait isolcpus=3 nohz_full=3 rcu_nocbs=3";
+		phandle = <0x2e7>;
+	};
+	mcp25625_osc: clock-16mhz {
+		compatible = "fixed-clock";
+		#clock-cells = <0x00>;
+		clock-frequency = <0xf42400>;
+		phandle = <0xe2>;
+	};
+
+Enabled consumers of the five header pins (stock: none; Zenith):
+/spi@fe640000 pinctrl-0 /pinctrl/spi3/spi3m1-pins 4 18
+/spi@fe640000 pinctrl-0 /pinctrl/spi3/spi3m1-pins 4 21
+/spi@fe640000 pinctrl-0 /pinctrl/spi3/spi3m1-pins 4 19
+/spi@fe640000 pinctrl-0 /pinctrl/spi3/spi3m1-cs0 4 22
+/spi@fe640000 pinctrl-1 /pinctrl/spi3-hs/spi3m1-pins 4 18
+/spi@fe640000 pinctrl-1 /pinctrl/spi3-hs/spi3m1-pins 4 21
+/spi@fe640000 pinctrl-1 /pinctrl/spi3-hs/spi3m1-pins 4 19
+/spi@fe640000 pinctrl-1 /pinctrl/spi3/spi3m1-cs0 4 22
+/spi@fe640000/can@0 pinctrl-0 /pinctrl/mcp25625/mcp25625-int 3 17
+/spi@fe640000/can@0 GPIO IRQ [17, 8]
+
+Effective Zenith kernel configuration after Kconfig merge:
+CONFIG_NO_HZ_FULL=y
+CONFIG_CPU_ISOLATION=y
+CONFIG_RCU_NOCB_CPU=y
+CONFIG_CAN=y
+CONFIG_CAN_RAW=y
+CONFIG_CAN_DEV=y
+CONFIG_CAN_NETLINK=y
+CONFIG_CAN_CALC_BITTIMING=y
+CONFIG_CAN_MCP251X=y
+CONFIG_SPI=y
+CONFIG_SPI_ROCKCHIP=y
+$ make -s -j4 ARCH=arm64 LLVM=1 O=/tmp/zero3e-phase3.Kg0zB9/kout rockchip/rk3566-radxa-zero-3e-zenith.dtb
+scripts/dtc/dtc-lexer.lex.c:776:12: warning: variable 'dts_version' set but not used [-Wunused-but-set-global]
+  776 | static int dts_version = 1;
+      |            ^
+1 warning generated.
+Exit: 0.
+
+Effective Buildroot configuration:
+BR2_ROOTFS_OVERLAY="board/rockchip/common/base board/rockchip/zenith-zero3e"
+BR2_ROOTFS_POST_BUILD_SCRIPT="board/rockchip/common/post-build.sh board/rockchip/zenith-install-client.sh"
+BR2_PACKAGE_CAN_UTILS=y
+BR2_PACKAGE_IPROUTE2=y
+
+Cross-build: cmake --build build/zero3e-zenith-clang --target ZenithTerminal zenith_ctrl_cli
+ELF CHECK PASS: /home/ww/codings/ZenithTerminal/build/zero3e-zenith-clang/bin/ZenithTerminal
+  machine: AArch64; interpreter: /lib/ld-linux-aarch64.so.1; no RPATH/RUNPATH
+  runtime dependencies: libm.so.6, libc.so.6, ld-linux-aarch64.so.1, libanl.so.1, librockchip_mpp.so.1, libdrm.so.2, libstdc++.so.6, libgcc_s.so.1
+  matched version requirements: 30
+ELF CHECK PASS: /home/ww/codings/ZenithTerminal/build/zero3e-zenith-clang/bin/zenith_ctrl_cli
+  machine: AArch64; interpreter: /lib/ld-linux-aarch64.so.1; no RPATH/RUNPATH
+  runtime dependencies: libm.so.6, libstdc++.so.6, libgcc_s.so.1, libc.so.6, ld-linux-aarch64.so.1
+  matched version requirements: 17
+
+Buildroot post-build hook, temporary target (installed copies matched the cross-built inputs):
+755 /tmp/zero3e-phase3.Kg0zB9/target/usr/bin/ZenithTerminal
+755 /tmp/zero3e-phase3.Kg0zB9/target/usr/bin/zenith_ctrl_cli
+
+Vendor test FIT (new Kbuild DTB; existing kernel and resource payloads):
+earlycon=uart8250,mmio32,0xfe660000 console=ttyFIQ0 root=PARTUUID=614e0000-0000 rw rootwait isolcpus=3 nohz_full=3 rcu_nocbs=3
+
+$ python3 -m unittest discover -s tests -p 'test_zero3e_*.py'
+....................
+----------------------------------------------------------------------
+Ran 20 tests in 0.300s
+
+OK
+Exported buildroot: /tmp/tmpq3hbjph8/export.patch
+
+$ ctest --preset native
+Test project /home/ww/codings/ZenithTerminal/build/native
+    Start 1: controller-unit
+1/7 Test #1: controller-unit ..................   Passed    0.15 sec
+    Start 2: platform-smoke
+2/7 Test #2: platform-smoke ...................   Passed    0.00 sec
+    Start 3: controller-ui
+3/7 Test #3: controller-ui ....................   Passed    0.02 sec
+    Start 4: drm-tests
+4/7 Test #4: drm-tests ........................   Passed    0.04 sec
+    Start 5: video-tests
+5/7 Test #5: video-tests ......................   Passed    0.12 sec
+    Start 6: connection-ui
+6/7 Test #6: connection-ui ....................   Passed    0.01 sec
+    Start 7: telemetry-unit
+7/7 Test #7: telemetry-unit ...................   Passed    0.01 sec
+
+100% tests passed out of 7
+
+Label Time Summary:
+unit    =   0.15 sec*proc (2 tests)
+
+Total Test time (real) =   0.34 sec
+
+No full Phase 3 update.img or on-board runtime test in this run.

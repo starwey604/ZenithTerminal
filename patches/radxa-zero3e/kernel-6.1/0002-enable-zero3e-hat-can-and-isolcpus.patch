@@ -1,0 +1,88 @@
+diff --git a/arch/arm64/boot/dts/rockchip/Makefile b/arch/arm64/boot/dts/rockchip/Makefile
+index dc1148a1d..51d9f7f65 100644
+--- a/arch/arm64/boot/dts/rockchip/Makefile
++++ b/arch/arm64/boot/dts/rockchip/Makefile
+@@ -153,6 +153,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-evb3-ddr3-v10.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-evb3-ddr3-v10-linux.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-evb5-lp4x-v10.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-radxa-zero-3e.dtb
++dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-radxa-zero-3e-zenith.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-radxa-zero-3w-aic8800d80.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-rk817-eink.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-rk817-eink-w6.dtb
+diff --git a/arch/arm64/boot/dts/rockchip/rk3566-radxa-zero-3e-zenith.dts b/arch/arm64/boot/dts/rockchip/rk3566-radxa-zero-3e-zenith.dts
+new file mode 100644
+index 000000000..d784179dd
+--- /dev/null
++++ b/arch/arm64/boot/dts/rockchip/rk3566-radxa-zero-3e-zenith.dts
+@@ -0,0 +1,43 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++#include "rk3566-radxa-zero-3e.dts"
++
++/ {
++	model = "Radxa ZERO 3E with Zero3EHat V1.0";
++
++	mcp25625_osc: clock-16mhz {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <16000000>;
++	};
++};
++
++&chosen {
++	/* Keep rk3568-linux.dtsi's console and root device. */
++	bootargs = "earlycon=uart8250,mmio32,0xfe660000 console=ttyFIQ0 root=PARTUUID=614e0000-0000 rw rootwait isolcpus=3 nohz_full=3 rcu_nocbs=3";
++};
++
++&pinctrl {
++	mcp25625 {
++		mcp25625_int: mcp25625-int {
++			rockchip,pins = <3 RK_PC1 RK_FUNC_GPIO &pcfg_pull_up>;
++		};
++	};
++};
++
++&spi3 {
++	pinctrl-0 = <&spi3m1_pins &spi3m1_cs0>;
++	pinctrl-1 = <&spi3m1_pins_hs &spi3m1_cs0>;
++	num-cs = <1>;
++	status = "okay";
++
++	hat_can: can@0 {
++		compatible = "microchip,mcp25625";
++		reg = <0>;
++		spi-max-frequency = <10000000>;
++		clocks = <&mcp25625_osc>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&mcp25625_int>;
++		interrupt-parent = <&gpio3>;
++		interrupts = <RK_PC1 IRQ_TYPE_LEVEL_LOW>;
++	};
++};
+diff --git a/arch/arm64/configs/rk3566_zenith_zero3e_slim.config b/arch/arm64/configs/rk3566_zenith_zero3e_slim.config
+index e830c1425..337ff1454 100644
+--- a/arch/arm64/configs/rk3566_zenith_zero3e_slim.config
++++ b/arch/arm64/configs/rk3566_zenith_zero3e_slim.config
+@@ -1,8 +1,20 @@
+-# ZERO 3E uses wired Ethernet and has no enabled CAN controller.
++# ZERO 3E uses wired Ethernet.
+ # CONFIG_WLAN is not set
+ # CONFIG_WIRELESS is not set
+ # CONFIG_BT is not set
+-# CONFIG_CAN is not set
++
++# Zero3EHat MCP25625 on SPI3; can0 must be ready before SysV init.
++CONFIG_SPI=y
++CONFIG_SPI_ROCKCHIP=y
++CONFIG_CAN=y
++CONFIG_CAN_DEV=y
++CONFIG_CAN_RAW=y
++CONFIG_CAN_MCP251X=y
++
++# Core 3 runs the controller thread (see /chosen/bootargs).
++# CONFIG_NO_HZ_IDLE is not set
++CONFIG_NO_HZ_FULL=y
++CONFIG_RCU_NOCB_CPU=y
+ 
+ # Without the filter these device classes default to y and ignore overrides.
+ CONFIG_MEDIA_SUPPORT_FILTER=y

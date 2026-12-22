@@ -1,6 +1,7 @@
 #include "video_player.hpp"
 #include "board_input.hpp"
 #include "sim_pilot.hpp"
+#include "controller_input.hpp"
 #include "../decoder/mpp/mpp.hpp"
 #include <zenith/display/atomic_display.hpp>
 #include <zenith/display/probe.hpp>
@@ -27,7 +28,8 @@ void black(const display::MappedImage& video) {
     std::memset(video.pixels + video.uv_offset, 128, size_t(video.pitch)*video.height/2);
 }
 
-End run_session(display::AtomicDisplay& screen, BoardInput& input, const ui::ConnectionSettings& config) {
+End run_session(display::AtomicDisplay& screen, BoardInput& input, const ui::ConnectionSettings& config,
+                controller::ControllerService& controller, ui::ControllerOverlay& overlay) {
     VideoPlayer player("0.0.0.0", config.video_port, video::make_mpp_decoder());
     std::shared_ptr<const video::Frame> shown;
     std::optional<ui::VideoStatus> previous;
@@ -38,9 +40,11 @@ End run_session(display::AtomicDisplay& screen, BoardInput& input, const ui::Con
         pilot.emplace(hud, config, w, h, true,
                       training ? SimPilot::Mode::yard_camera : SimPilot::Mode::read_only,
                       [&](bool captured) { input.capture(captured); });
+        pilot->set_external_panel(overlay.panel_open());
     }
     std::array<unsigned long,2> overlay_versions{};
     unsigned long version = 0;
+    core::ControllerSnapshot drawn_controls;
     std::optional<core::InfantrySnapshot> last_state;
     auto last_view = ui::PilotView::offline;
     auto report_at = std::chrono::steady_clock::now();
@@ -56,8 +60,9 @@ End run_session(display::AtomicDisplay& screen, BoardInput& input, const ui::Con
         auto revision = hud.revision();
         changed |= input.poll([&](const SDL_Event& e) {
             if (end) return;
+            if (handle_controller(controller, overlay, canvas_event(e,w,h), false, pilot ? &*pilot : nullptr)) return;
             if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F1) end = End::settings;
-            else if (pilot ? !pilot->handle(e) : (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE)) end = End::quit;
+            else if (pilot ? !pilot->handle(e) : (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_ESCAPE)) end = End::quit;
         });
         if (end) return *end;
         if (pilot) {
@@ -66,7 +71,12 @@ End run_session(display::AtomicDisplay& screen, BoardInput& input, const ui::Con
             view = pilot->view();
             changed |= revision != hud.revision() || view != last_view || state != last_state;
         }
-        if (changed) ++version;
+        auto controls = controller.snapshot();
+        changed |= overlay.needs_redraw(controls);
+        if (changed) {
+            ++version;
+            drawn_controls = std::move(controls);
+        }
         if (!changed && frame == shown) { std::this_thread::sleep_for(3ms); continue; }
         auto [slot, video, ui] = screen.next_frame();
         if (!frame) {
@@ -79,8 +89,9 @@ End run_session(display::AtomicDisplay& screen, BoardInput& input, const ui::Con
             if (state) {
                 hud.draw(ui.pixels, w, h, ui.pitch, *state, status == ui::VideoStatus::held,
                          view, status == ui::VideoStatus::waiting);
-                input.draw_cursor(ui.pixels, ui.pitch);
             } else ui::draw_video_status(ui.pixels, w, h, ui.pitch, status);
+            overlay.draw(ui.pixels,w,h,ui.pitch,drawn_controls);
+            input.draw_cursor(ui.pixels,ui.pitch);
             overlay_versions[slot] = version;
         }
         if (!previous) { screen.test_only(slot); std::cout << screen.description() << std::endl; }
@@ -123,33 +134,35 @@ int run_receiver() {
     options.color = {video::Matrix::bt709, video::Range::limited};
     display::AtomicDisplay screen(card, w, h, true, options);
     BoardInput input(w,h);
+    controller::ControllerService controller(controller::load_config({}), controller::resolve_default_config_path());
+    ui::ControllerOverlay overlay;
     ui::ConnectionPage page;
     while (!stopping) {
         input.capture(false);
         bool changed = true;
         auto result = ui::ConnectionPage::Result::editing;
         while (!stopping && result == ui::ConnectionPage::Result::editing) {
+            const auto controls = controller.snapshot();
+            changed |= overlay.needs_redraw(controls);
             if (changed) {
-                auto [slot, video, overlay] = screen.next_frame();
+                auto [slot, video, target] = screen.next_frame();
                 black(video);
-                page.draw(overlay.pixels,w,h,overlay.pitch);
-                input.draw_cursor(overlay.pixels,overlay.pitch);
+                page.draw(target.pixels,w,h,target.pitch);
+                overlay.draw(target.pixels,w,h,target.pitch,controls);
+                input.draw_cursor(target.pixels,target.pitch);
                 screen.present(slot);
             }
             changed = input.poll([&](SDL_Event e) {
                 if (result != ui::ConnectionPage::Result::editing) return;
-                if (e.type == SDL_EVENT_MOUSE_MOTION) {
-                    e.motion.x *= ui::canvas_width/w; e.motion.y *= ui::canvas_height/h;
-                } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP) {
-                    e.button.x *= ui::canvas_width/w; e.button.y *= ui::canvas_height/h;
-                }
-                result = page.handle(e);
+                e = canvas_event(e,w,h);
+                if (!handle_controller(controller,overlay,e,page.editing_text()))
+                    result = page.handle(e);
             });
             if (!changed) std::this_thread::sleep_for(8ms);
         }
         if (stopping || result == ui::ConnectionPage::Result::quit) break;
         try {
-            if (run_session(screen,input,page.connection()) == End::quit) break;
+            if (run_session(screen,input,page.connection(),controller,overlay) == End::quit) break;
             page.reopen();
         } catch (const std::exception& error) {
             std::cerr << "Session ended: " << error.what() << '\n';

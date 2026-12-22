@@ -5,7 +5,7 @@
 ```bash
 cd /home/ww/codings/ZenithTerminal
 ./tools/zero3e-build all
-./tools/zero3e-sd build --output build/zero3e-kernel-slim/zenith-zero3e-slim-sd.img
+./tools/zero3e-sd build --output build/zero3e-firmware/zenith-zero3e-hdmi-sd.img
 ```
 
 SDK 固件没有变化时，只运行第二条即可。生成镜像不需要 root，不挂载文件系统，
@@ -13,7 +13,7 @@ SDK 固件没有变化时，只运行第二条即可。生成镜像不需要 roo
 
 输出文件：
 
-- `build/zero3e-kernel-slim/zenith-zero3e-slim-sd.img`：**实际写卡用的 raw 整盘镜像**。
+- `build/zero3e-firmware/zenith-zero3e-hdmi-sd.img`：**实际写卡用的 raw 整盘镜像**。
 - 同目录的 `.idbloader.img` 和 `.json`：转换后的 SD 启动镜像和校验记录。
 - 首版已上板的镜像留在 `build/zero3e-sd/zenith-zero3e-sd.img`，用于回退。
 
@@ -27,7 +27,7 @@ SDK 路径默认沿用现有环境，也可显式指定：
 ```bash
 ./tools/zero3e-sd build \
   --sdk-root /home/ww/codings/sdks/radxa-rk356x-linux6.1-rkr4 \
-  --output build/zero3e-kernel-slim/zenith-zero3e-slim-sd.img \
+  --output build/zero3e-firmware/zenith-zero3e-hdmi-sd.img \
   --size-mib 7168
 ```
 
@@ -92,8 +92,8 @@ boot_merger idb -l -n -o <idbloader.img> <MiniLoaderAll.bin>
 ## 离线检查镜像
 
 ```bash
-./tools/zero3e-sd check build/zero3e-kernel-slim/zenith-zero3e-slim-sd.img
-sfdisk --verify build/zero3e-kernel-slim/zenith-zero3e-slim-sd.img
+./tools/zero3e-sd check build/zero3e-firmware/zenith-zero3e-hdmi-sd.img
+sfdisk --verify build/zero3e-firmware/zenith-zero3e-hdmi-sd.img
 ```
 
 生成时自动检查：
@@ -116,7 +116,7 @@ sfdisk --verify build/zero3e-kernel-slim/zenith-zero3e-slim-sd.img
 ```bash
 lsblk -o NAME,PATH,SIZE,MODEL,SERIAL,TRAN,RM,RO,MOUNTPOINTS
 # 以下 /dev/sdX 是占位符，必须替换为确认过的整盘设备，不能填写分区节点。
-./tools/zero3e-sd plan build/zero3e-kernel-slim/zenith-zero3e-slim-sd.img /dev/sdX
+./tools/zero3e-sd plan build/zero3e-firmware/zenith-zero3e-hdmi-sd.img /dev/sdX
 ```
 
 `plan` 不写盘；会拒绝分区、loop/mapper、只读盘、容量不足、4K 逻辑扇区，以及设备
@@ -127,7 +127,7 @@ lsblk -o NAME,PATH,SIZE,MODEL,SERIAL,TRAN,RM,RO,MOUNTPOINTS
 
 ```bash
 sudo /home/ww/codings/ZenithTerminal/tools/zero3e-sd write \
-  /home/ww/codings/ZenithTerminal/build/zero3e-kernel-slim/zenith-zero3e-slim-sd.img /dev/sdX
+  /home/ww/codings/ZenithTerminal/build/zero3e-firmware/zenith-zero3e-hdmi-sd.img /dev/sdX
 ```
 
 脚本再次展示设备信息，要求在交互终端中完整输入 `ERASE /dev/sdX`；路径是脚本显示

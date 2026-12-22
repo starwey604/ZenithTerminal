@@ -1,0 +1,76 @@
+六轴自定义终端 | Delta 平移平台 + 三轴串联手柄
+
+1  重现与调用
+
+主机上安装 Python、CasADi、NumPy，然后在本目录运行以下命令。本次使用 CasADi 3.8.2。
+
+    python -m pip install casadi==3.8.2 numpy
+    python generate.py
+    python verify.py
+
+控制板工程编译 controller.c 并包含 controller.h 即可。默认计算类型为 double，所用三角函数、平方根等由目标平台的数学库提供。以下是桌面端已验证的编译与对照测试命令。
+
+    gcc -std=c99 -O2 -shared controller.c -o controller.dll
+    python verify.py --library controller.dll
+
+输入 q[6] 是六个输出轴相对 CAD 参考姿态的角位移，单位 rad。排列依次为并联总装的 4310模组-1、-2、-3，以及串联总装的达妙FOCGM43-1、-2、-3。轴向和顺序见 model.json，均按右手定则。每个编码器需建立 q_i = s_i (encoder_i - zero_i) 的映射。若编码器读数也是输出轴弧度，s_i 为 +1 或 -1。严格按功率一致性将模型力矩映射回驱动坐标，核实协议是输出轴力矩、电机侧力矩还是电流。
+
+输入 g[3] 是并联基坐标中的实际重力加速度，方向朝下，单位 m/s²。四个吸盘水平朝下使用时采用 model.json 中的 gravity_if_level_feet。其余安装方式需重新测定。输出 tau_Nm 是抵消自重的输出轴保持力矩，计算采用 U = -Σ m g·c，tau = ∂U/∂q。
+
+    #include "controller.h"
+    /* q、g 均为已标定且有限的 casadi_real 数组。 */
+    const casadi_real *in[] = {q, g};
+    casadi_real ok, platform[3], tool[3], R[9], tau[6], U, margins[3];
+    casadi_real *out[] = {&ok, platform, tool, R, tau, &U, margins};
+    int rc = controller_eval(in, out, 0, 0, 0);
+
+当前生成的头文件中 SZ_IW、SZ_W 均为 0。如更改生成选项，请按头文件更新工作区。rc 是函数调用结果，ok 是几何解有效标志。仅在输入输出有限、rc 为 0、ok 为 1，且关节处于已验证的机械工作区时采用结果。platform 为六个末端球心的均值，tool 为手柄零件原点，均以米计。R 是手柄零件坐标系到并联基坐标系的旋转，按列优先存放。需要握持中心时，修改 tool_origin_home 为所选点在 CAD 参考姿态下相对平台原点的坐标。
+
+margins 依次为三球交点离球心平面的高度平方（m²）、三个单位杆方向组成矩阵的行列式绝对值、三条支链中最小的 |杆方向·肘速度方向|。后两者无量纲，趋近零代表传动接近奇异。ok 只覆盖几何存在性和数值退化，不包含限位、干涉及球头摆角。无效时位姿和力矩占位输出为零，调用方应识别状态。默认阈值用于数值验证，实际可用区域应由装置行程确定。
+
+2  CAD 依据与装配假设
+
+通过运行中的 SOLIDWORKS Design Premium 2026 SP2.1 读取组件实例变换、关联的配合面/轴以及零件配置质量属性。底座总装与并联臂总装在顶层相配；三对长杆在并联侧，另一端的六个球头和动平台在串联侧。串联臂1的钣金件与并联臂末端安装板配合。保存的装配姿态含平行配合，仅作为串联链建模参考姿态使用。
+
+并联基坐标轴与“并联臂总装”文档相同。原点是三个肩轴上投影点的平均位置；每个投影点取对应上端球心对中点向电机轴的正交投影。模型保留各支链的向量，包括小的切向偏置。实测 CAD 上臂回转半径 100 mm，同侧球心间距 32 mm，基座和动平台的名义径向尺寸约 93、40 mm。双端 M5x180 螺杆中点到已装配一端球心为 107 mm。假设两端相同并等量旋入，推得球心距 214 mm。按实物逐支测量，替换 legs[].rod_length_m。若同一对两根杆有效长度明显不同，需修正装配或采用包含平台转动的六杆约束。
+
+串联侧局部坐标轴与“串联臂总装”文档相同。原点为六个末端球心均值，因此 JSON 内含 home 的位置向量均已减去相应原点。wrist[0] 是平台及固定于平台的零件，wrist[1..3] 是三个关节后方各自的刚体。三轴在参考姿态的方向为 +X、+Z、−Y。tool_rotation_home 使用实际手柄零件方向。
+
+目前按并联腿 1、2、3 分别接串联侧鱼眼编号 (3,5)、(4,6)、(1,2) 建模。serial_to_base_rotation 将串联文档方向映成并联文档方向，即 x_s → −y_b，y_s → −z_b，z_s → +x_b。此对应和正反面属于装配假设。更改接线编号只需修改软件映射；更改机械装配方向则需同时核对平台支点顺序及安装旋转。
+
+当前 branch_sign=+1。把三支上臂放在对应 CAD 参考角度时，以肩轴平均平面为 z=0，两个数学解的平台 z 约为 +309.47 mm 和 −111.74 mm。可以测一个已知姿态，按实际位置选符号，随后固定该分支。零位与 CAD 参考姿态不一致时，应先换算为模型角再比较。此分支与串联基座安装朝向分别校准。
+
+3  静力模型与质量参数
+
+每对等长平行杆用一条球心中线求解平台平移，但保留两根杆的总质量。上臂组包含转子、垫高件、转子安装板与随上臂移动的附件。杆组包含两根长螺杆和四个外球头；对称组沿杆的质心比例取 0.5。球头内圈分别计入上臂或平台。串联电机定子属于前一刚体，转子属于后一刚体。底座固定件不产生关节静重力矩。
+
+杆组重力用质心插值计算，可等效为按质心比例分配到两端的点质量。动平台保持姿态，平台和整个手柄对底座力矩的贡献可用平台雅可比转置乘以总的抗重力向量。腕关节各自还需承担下游部件重力关于该轴的力矩。两者已合并为六轴势能梯度。理想刚性模型里，固定三个底座角而只转手柄时，前三轴的静重力矩不变；后三轴通常会变。
+
+初值来自零件质量属性。聚合后平台和手柄合计约 1.446 kg（杆组另计），其中串联臂1、2钣金的材料字段为空，等效密度为 1000 kg/m³，CAD 质量分别约 124.1 g、93.6 g。M5x180 螺杆也显示 1000 kg/m³。另需核对电机模型、线束和实装紧固件。称重后更新各组质量与质心并重新生成 C。可在若干已知姿态记录无人施力时的静态保持力矩，以其余姿态检验补偿；从正反两个方向缓慢接近同一点取均值可减小库仑摩擦偏差。
+
+4  验证范围与扩展
+
+verify.py 在两条装配分支各检查 80 个姿态，分别用三球闭合残差、隐式约束雅可比与力矩叉积、势能中心差分及手柄位姿检查模型。默认分支额外将生成并编译的 C 与 Python 逐项比对；使用 --library 启用。样本用于验证数学实现，覆盖的角度不代表实际机械行程。未在目标 MCU 测时，未验证实机悬停精度。
+
+若已有 Pinocchio 工程，动平台可作为固定朝向的平移根节点，再接真实 3R 手柄，通过本模型求得的平台位置驱动 FK。整机采用切树模型时，应另行施加断口的几何约束，解出被动位姿；树的重力须经可行速度映射 N 投影，得到 tau_act = Nᵀ g_tree，其中 v_tree = N qdot_act。球头的独立约束是点重合；用 6D 固连代替球铰会锁住允许的转动。若显式建六根球铰杆，应处理杆自转等与任务无关的自由度及冗余约束。静力与 FK 用本程序的降维模型即可。
+
+5  重新从 SOLIDWORKS 取数（可选）
+
+本包 cad/ 内附本次取数源码。若修改了 CAD，可在 SOLIDWORKS 中打开这两份总装并解析所用零件，在包的根目录用 Windows PowerShell 执行以下命令。将 $project 改为实际的 CAD 工程目录。ReadCad 通过 COM 连接当前实例，只读已打开的工程文档；不会保存装配。extract.py 按本版组件名称、实例号和刚体分组取数，若机械结构变化，应先检查这些对应关系。new-model.json 保留为独立文件，便于与现有实测标定对照。
+
+    $project = 'C:\Users\moonf\Downloads\RM2027-大民-重装（自定义终端）'
+    $dll = 'C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\SolidWorks.Interop.sldworks.dll'
+    Copy-Item $dll cad/
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /reference:$dll /reference:System.Web.Extensions.dll /out:cad\ReadCad.exe .\cad\ReadCad.cs
+    .\cad\ReadCad.exe $project cad/snapshot.json
+    python cad/extract.py cad/snapshot.json new-model.json
+
+参考资料
+中科大原型 Controller_xyz.cpp
+https://github.com/RoboWalker/Engineer2024_Custom_Contoller/blob/main/User/2-FML%28Function%20Module%20Layer%29/Src/Controller_xyz.cpp
+CasADi C 代码生成
+https://web.casadi.org/docs/#generating-c-code
+ROS 关节与 mimic
+https://control.ros.org/rolling/doc/ros2_control/hardware_interface/doc/joints_userdoc.html
+Pinocchio 并联机构闭环几何示例
+https://gepetto.github.io/doc/pinocchio/doxygen-html/md_doc_d-practical-exercises_2-invgeom.html

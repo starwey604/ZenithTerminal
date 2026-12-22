@@ -97,12 +97,14 @@ ExternalProject_Add(zenith-app
     DEPENDS sdl
     BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --parallel ${ZT_BUILD_JOBS}
     BUILD_ALWAYS TRUE)
+add_custom_target(zenith_ctrl_cli DEPENDS zenith-app)
 add_custom_target(zenith_self_check DEPENDS zenith-app)
 if(ZT_VIDEO_BACKEND STREQUAL "mpp" OR (ZT_ENABLE_PREVIEW AND ZT_VIDEO_BACKEND STREQUAL "vaapi"))
     add_custom_target(ZenithTerminal DEPENDS zenith-app)
     add_custom_target(zenith_terminal DEPENDS zenith-app)
 endif()
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME controller-unit COMMAND "${CMAKE_BINARY_DIR}/app/controller_tests")
     add_test(NAME platform-smoke COMMAND "${CMAKE_BINARY_DIR}/bin/zenith_self_check")
     set_tests_properties(platform-smoke PROPERTIES TIMEOUT 15 PASS_REGULAR_EXPRESSION "SELF-CHECK PASS")
 endif()
@@ -110,6 +112,7 @@ endif()
 if(ZT_ENABLE_DRM)
     add_custom_target(zenith_drm_probe DEPENDS zenith-app)
     if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+        add_test(NAME controller-ui COMMAND "${CMAKE_BINARY_DIR}/app/controller_ui_tests")
         add_test(NAME drm-tests COMMAND ${CMAKE_CTEST_COMMAND}
             --test-dir "${CMAKE_BINARY_DIR}/app" --output-on-failure -R "^drm-" --no-tests=error)
         set_tests_properties(drm-tests PROPERTIES TIMEOUT 30 LABELS unit)

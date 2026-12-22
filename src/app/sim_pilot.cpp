@@ -92,7 +92,12 @@ SimPilot::~SimPilot() {
         std::cerr << "Sim control disconnect: " << e.what() << '\n';
     }
 }
-bool SimPilot::panel() const { return hud_.stats_visible(stage_) || hud_.supply_visible(stage_); }
+void SimPilot::set_external_panel(bool open) {
+    if (external_panel_ == open) return;
+    external_panel_ = open;
+    route();
+}
+bool SimPilot::panel() const { return external_panel_ || hud_.stats_visible(stage_) || hud_.supply_visible(stage_); }
 ui::PilotView SimPilot::view() const {
     if (mode_ == Mode::yard_camera && !camera_enabled()) return ui::PilotView::awaiting_yard;
     if (panel()) return ui::PilotView::panel;

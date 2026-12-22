@@ -118,7 +118,7 @@ ConnectionPage::Result ConnectionPage::handle(const SDL_Event& e) {
     if (e.type != SDL_EVENT_KEY_DOWN) return Result::editing;
     const auto key = e.key.key;
     const bool shift = e.key.mod & SDL_KMOD_SHIFT, ctrl = e.key.mod & SDL_KMOD_CTRL;
-    if (key == SDLK_ESCAPE) return Result::quit;
+    if (key == SDLK_ESCAPE && !e.key.repeat) return Result::quit;
     if (key == SDLK_TAB) {
         int i = int(focus_);
         do { i = shift ? (i <= 1 ? int(Item::connect) : i-1) : (i % int(Item::connect))+1; }

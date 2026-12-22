@@ -4,7 +4,7 @@
 
 ## 模拟器联调：先开板端，再开电脑
 
-若有旧测试进程占用 HDMI，先结束该进程，再从电脑启动：
+新固件由启动服务打开连接页，无需 SSH。旧固件如需运行单独部署的测试副本，先确认 HDMI 没有其他进程占用，再从电脑启动：
 
 ```sh
 ssh root@192.168.77.3 /userdata/zenith-video-test/ZenithTerminal
@@ -60,7 +60,7 @@ cmake --build --preset native --target zenith_simulator
 
 ## 录像：播放、停止、恢复
 
-1. 若板端程序已在运行，按 F1 返回设置。否则从电脑启动：
+1. 若已进入会话，按 F1 返回设置。仅使用旧固件的测试副本时才需从电脑手动启动：
 
    ```sh
    ssh root@192.168.77.3 /userdata/zenith-video-test/ZenithTerminal
@@ -78,6 +78,8 @@ cmake --build --preset native --target zenith_simulator
    录像自动出画。20 秒后发送器退出；板端保留末帧，约半秒后右上角显示「图传中断」。再运行同一发送命令，画面自动恢复，标识消失。需要连续播放时用 `--loops 0`，按 Ctrl+C 停止发送。结束接收可向该程序发送 SIGTERM，释放 UDP 和 HDMI。
 
 ## 构建与单独部署
+
+如需在带启动服务的新固件上运行测试副本，先在板端执行 `/etc/init.d/S20zenith-terminal stop` 释放 HDMI；退出测试副本后用 `start` 恢复。
 
 在应用仓库根目录，用**与板上固件对应**的 Buildroot host 目录交叉编译。固件提供 libdrm 和 librockchip_mpp，不部署桌面 FFmpeg、VAAPI 或窗口系统。
 

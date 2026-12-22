@@ -11,6 +11,7 @@ namespace zenith {
 namespace {
 struct Binding { int linux_key; SDL_Scancode scan; SDL_Keycode key; };
 constexpr Binding bindings[] = {
+    {KEY_G,SDL_SCANCODE_G,SDLK_G}, {KEY_O,SDL_SCANCODE_O,SDLK_O},
     {KEY_TAB,SDL_SCANCODE_TAB,SDLK_TAB}, {KEY_B,SDL_SCANCODE_B,SDLK_B},
     {KEY_ESC,SDL_SCANCODE_ESCAPE,SDLK_ESCAPE}, {KEY_W,SDL_SCANCODE_W,SDLK_W},
     {KEY_A,SDL_SCANCODE_A,SDLK_A}, {KEY_S,SDL_SCANCODE_S,SDLK_S}, {KEY_D,SDL_SCANCODE_D,SDLK_D},
